@@ -34,6 +34,7 @@ import :jit_code_cache;
 import :jni_id_manager;
 import :dex_file;
 import :jit;
+import :trampolines;
 
 namespace lsplant {
 
@@ -577,15 +578,17 @@ bool DoHook(ArtMethod *target, ArtMethod *hook, ArtMethod *backup) {
     }
 }
 
-// 撤销 hook：挂起所有线程和 GC，将目标方法从备份方法恢复，保留原始访问标志
-bool DoUnHook(ArtMethod *target, ArtMethod *backup) {
+// 撤销 hook：挂起所有线程和 GC，将目标方法从备份方法恢复
+// dex 路线：备份只有入口不同，目标方法自己的 access_flags 要保留；
+// native 路线：目标被整个改成了原生方法，必须把备份原样拷回来并恢复 hook 前的 access_flags
+bool DoUnHook(ArtMethod *target, ArtMethod *backup, bool native, uint32_t original_flags) {
     ScopedGCCriticalSection section(art::Thread::Current(), art::gc::kGcCauseDebugger,
                                     art::gc::kCollectorTypeDebugger);
     ScopedSuspendAll suspend("LSPlant Hook", false);
     LOGV("Unhooking: target = %p, backup = %p", target, backup);
     auto access_flags = target->GetAccessFlags();
     target->CopyFrom(backup);
-    target->SetAccessFlags(access_flags);
+    target->SetAccessFlags(native ? original_flags : access_flags);
     LOGV("Done unhook: target(%p:0x%x) -> %p; backup(%p:0x%x) -> %p;", target,
          target->GetAccessFlags(), target->GetEntryPoint(), backup, backup->GetAccessFlags(),
          backup->GetEntryPoint());
@@ -667,6 +670,10 @@ using ::lsplant::IsHooked;
         !info.art_symbol_prefix_resolver) {
         return false;
     }
+    // 无 dex hook 需要的入口在 user 构建上没有导出，按它们调用的 C 辅助函数扫描定位
+    ArtMethod::SetGenericJniStub(art::FindTrampolineCalling(info.art_symbol_resolver("artQuickGenericJniTrampoline")));
+    ClassLinker::SetInterpreterBridgeHint(art::FindTrampolineCalling(info.art_symbol_resolver("artQuickToInterpreterBridge")));
+
     bool static kInit = InitConfig(info) && InitJNI(env) && InitNative(env, info);
     return kInit;
 }
@@ -753,7 +760,7 @@ using ::lsplant::IsHooked;
         // backup_method 此时（DoHook 之后）作为 jmethodID 仍然有效：它是在 BackupTo 改掉
         // backup 的 declaring_class 之前取到的，UnHook 只能复用它，不能重新编码
         RecordHooked(target, target->GetDeclaringClass()->GetClassDef(), global_backup, backup,
-                     backup_method);
+                     backup_method, false);
         if (!is_proxy) [[likely]] {
             RecordJitMovement(target, backup);
         } else {
@@ -779,10 +786,14 @@ using ::lsplant::IsHooked;
     jobject reflected_backup = nullptr;
     art::ArtMethod *backup = nullptr;
     jmethodID backup_method = nullptr;
-    if (!hooked_methods_.erase_if(target, [&reflected_backup, &backup, &backup_method](const auto &it) {
-            std::tie(reflected_backup, backup, backup_method) = it.second;
-            return reflected_backup != nullptr;
-        })) {
+    bool native = false;
+    uint32_t original_flags = 0;
+    if (!hooked_methods_.erase_if(
+            target,
+            [&reflected_backup, &backup, &backup_method, &native, &original_flags](const auto &it) {
+                std::tie(reflected_backup, backup, backup_method, native, original_flags) = it.second;
+                return reflected_backup != nullptr;
+            })) {
         LOGE("Unable to unhook a method that is not hooked");
         return false;
     }
@@ -797,7 +808,7 @@ using ::lsplant::IsHooked;
     // DoHook 之后 backup 的 declaring_class 是目标类，debuggable 运行时的索引型 jmethodID
     // 会按目标类的方法表给它算下标，越界读到垃圾值甚至 SIGSEGV
     env->DeleteGlobalRef(reflected_backup);
-    if (DoUnHook(target, backup)) {
+    if (DoUnHook(target, backup, native, original_flags)) {
         std::apply(
             [backup_method, target_method_id = env->FromReflectedMethod(target_method)](auto... v) {
                 ((*v == backup_method && (LOGD("Propagate internal used method because of unhook"),
@@ -808,6 +819,74 @@ using ::lsplant::IsHooked;
         return true;
     }
     return false;
+}
+
+// 公开 API：不生成任何 dex 的 hook。目标方法原地变成 ART 原生方法并绑定到 native_fn，
+// 解释器 / AOT / JIT / 反射的调用都会按 native 方法的标准路径进入它。
+// native_fn 必须是标准 JNI 调用约定的函数，声明参数与目标的 shorty 一致，例如
+//   jint f(JNIEnv *env, jclass clazz, jint a, jint b)   // static (II)I
+// 返回备份方法（原方法的拷贝）的 ArtMethod 指针：把它当 jmethodID 用
+// CallNonvirtual*MethodA / CallStatic*MethodA 即可调用原方法。失败返回 nullptr。
+[[maybe_unused]] void *HookNative(JNIEnv *env, jobject target_method, void *native_fn) {
+    if (!target_method || !JNI_IsInstanceOf(env, target_method, executable)) {
+        LOGE("target method is not an executable");
+        return nullptr;
+    }
+    if (!native_fn) {
+        LOGE("native function is null");
+        return nullptr;
+    }
+    if (!ArtMethod::HasGenericJniStub()) {
+        LOGE("generic JNI trampoline was not located, dex-free hooks are unavailable");
+        return nullptr;
+    }
+
+    constexpr static uint32_t kAccClassIsProxy = 0x00040000;
+    auto target_class =
+            JNI_Cast<jclass>(JNI_CallObjectMethod(env, target_method, method_get_declaring_class));
+    bool is_proxy = JNI_GetIntField(env, target_class, class_access_flags) & kAccClassIsProxy;
+
+    auto *target = ArtMethod::FromReflectedMethod(env, target_method);
+    if (is_proxy || target->IsAbstract()) {
+        LOGE("cannot hook a proxy or abstract method without dex: %s",
+             target->PrettyMethod().c_str());
+        return nullptr;
+    }
+    if (IsHooked(target, true)) {
+        LOGW("Skip duplicate hook");
+        return nullptr;
+    }
+
+    // 备份在 unhook 之后也故意保留：unhook 之前经它进入原方法的线程可能还在执行
+    auto backup = target->Clone();
+    auto *backup_method = backup.release();
+    const auto original_flags = target->GetAccessFlags();
+
+    {
+        ScopedGCCriticalSection section(art::Thread::Current(), art::gc::kGcCauseDebugger,
+                                        art::gc::kCollectorTypeDebugger);
+        ScopedSuspendAll suspend("LSPlant Hook", false);
+        LOGV("Native hooking: target = %s(%p)", target->PrettyMethod().c_str(), target);
+        target->SetNonIntrinsic();
+        target->BackupTo(backup_method);
+        target->SetNativeBinding(native_fn, ArtMethod::generic_jni_stub_);
+    }
+    LOGV("Done native hook: target(%p:0x%x) -> %p; backup(%p:0x%x) -> %p;", target,
+         target->GetAccessFlags(), target->GetEntryPoint(), backup_method,
+         backup_method->GetAccessFlags(), backup_method->GetEntryPoint());
+
+    // 任意非空引用都可以，它只用来在注册表里标记 "目标 -> 备份" 这个方向
+    jobject marker = JNI_NewGlobalRef(env, target_method);
+    RecordHooked(target, target->GetDeclaringClass()->GetClassDef(), marker, backup_method,
+                 reinterpret_cast<jmethodID>(backup_method), true, original_flags);
+    RecordJitMovement(target, backup_method);
+    return backup_method;
+}
+
+// 公开 API：反射对象（Method / Constructor，或 HookNative 返回的备份）背后的 ArtMethod 指针
+[[maybe_unused]] void *GetArtMethod(JNIEnv *env, jobject method) {
+    if (!method || !JNI_IsInstanceOf(env, method, executable)) return nullptr;
+    return ArtMethod::FromReflectedMethod(env, method);
 }
 
 // 公开 API：检查指定的 Java 方法是否已被 LSPlant hook

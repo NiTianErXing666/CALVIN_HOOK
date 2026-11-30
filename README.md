@@ -1,9 +1,11 @@
-# HOOK — ARM64 Inline Hook + Java 方法 Hook
+# HOOK — ARM64 Inline Hook + Java 方法 Hook（dex 版 + 无 dex 纯 C++ 版）
 
 Android ARM64 hook 框架，整个库只有 **一个 so**（`libhook.so`）：
 
 - 自研 inline hook 引擎（纯 C++，无外部依赖）
-- 基于 LSPlant 的 Java 方法 hook（Xposed 风格 before/after 回调）
+- Java 方法 hook，两种落地方式：
+  - **native 引擎（默认，纯 C++）**：不生成、不加载任何 dex，回调用 C++ 写
+  - **dex 引擎**（LSPlant 原路线）：Java 侧 `HookBridge` 用的那一套
 
 ## 项目结构
 
@@ -12,27 +14,34 @@ app/src/main/
 ├── cpp/
 │   ├── CMakeLists.txt         # 只产出一个 SHARED 目标：libhook.so
 │   ├── hook_sdk.map           # 导出符号白名单
-│   ├── native-lib.cpp         # JNI_OnLoad、LSPlant 初始化、inline hook 自测
-│   ├── hook_sdk/              # ARM64 inline hook 引擎
-│   │   ├── include/hook_sdk.h         # 公开 C API
+│   ├── native-lib.cpp         # JNI_OnLoad、inline hook 自测
+│   ├── hook_sdk/              # 引擎
+│   │   ├── include/
+│   │   │   ├── hook_sdk.h            # 公开 C API：inline hook
+│   │   │   └── hook_java.h           # 公开 C++ API：无 dex Java hook
 │   │   └── src/
 │   │       ├── hook_api.cpp           # HookInstall / HookUninstall / HookResolveSymbol
 │   │       ├── relocator.h/cpp        # 指令重定位
 │   │       ├── code_writer.h          # 指令编码
 │   │       ├── arm64_constants.h
-│   │       ├── memory_allocator.h/cpp # 近地址可执行内存池（带锁）
+│   │       ├── memory_allocator.h/cpp # 可执行内存池（带锁）
 │   │       ├── code_patch.h/cpp       # 目标代码补丁
 │   │       ├── memory_map.h/cpp       # /proc/self/maps 查询
 │   │       ├── hook_registry.h        # hook 注册表（带锁）
-│   │       ├── elf_symbol_resolver.*  # ELF 符号解析（.symtab / .gnu_debugdata / .dynsym）
+│   │       ├── elf_symbol_resolver.*  # ELF 符号解析
+│   │       ├── jni_thunk.h/cpp        # JNI 调用约定 → jvalue[] 的跳板生成器
+│   │       ├── java_hook.cpp          # native 引擎：注册表、分派、调原方法
+│   │       ├── java_hook_api.cpp      # hook::HookBridge 公开 API、init
+│   │       ├── java_hook_stealth.cpp  # 检测面处理（Modifier、堆栈）
+│   │       ├── selftest_java_hook*.cpp # native 引擎自测
 │   │       └── xz/                    # xz-embedded，解 .gnu_debugdata
-│   └── lsplant/               # ART Java 方法 hook（LSPlant，静态链入）
+│   └── lsplant/               # ART 集成（LSPlant，静态链入）
+│       └── art/runtime/trampolines.cxx  # user 构建上定位 ART 的汇编跳板
 └── java/com/io/hook/
-    ├── HookBridge.java        # Java hook 入口
-    ├── MethodHook.java        # before/after 回调基类
-    ├── MethodReplacement.java # 方法替换
-    ├── JavaHookManager.java   # 低层入口（委托给 HookBridge）
-    ├── JavaHookTest.java      # Java hook 自测
+    ├── HookBridge.java        # Java 侧 hook 入口（dex 引擎）
+    ├── MethodHook.java / MethodReplacement.java / JavaHookManager.java
+    ├── JavaHookTest.java      # dex 引擎自测
+    ├── NativeHookTargets.java # native 引擎自测的被测方法
     └── MainActivity.java      # 自测入口
 ```
 
@@ -40,29 +49,23 @@ app/src/main/
 
 ## 一、单一 so
 
-构建只产出一个共享库 `libhook.so`，LSPlant、dex_builder、libc++ 全部静态链入，APK 里没有第二个 `.so`（也没有 `libc++_shared.so`）。
+构建只产出一个共享库 `libhook.so`，LSPlant、dex_builder、libc++ 全部静态链入，APK 里没有第二个 `.so`。
 
 | 项 | 值 |
 |---|---|
-| ABI | `arm64-v8a`（引擎直接生成 AArch64 机器码，`abiFilters` 已限定） |
-| strip 后体积 | 约 0.6 MB |
-| 导出符号 | 只有 6 个：`JNI_OnLoad`、`HookInstall`、`HookUninstall`、`HookIsHooked`、`HookResolveSymbol`、`HookStrError` |
-| `DT_NEEDED` | `liblog` `libandroid` `libdl` `libz` `libm` `libc`（全是系统库） |
+| ABI | `arm64-v8a`（引擎直接生成 AArch64 机器码） |
+| strip 后体积 | 约 0.7 MB |
+| 导出符号 | `JNI_OnLoad`、6 个 `Hook*` C 函数、`hook::` 命名空间下的 C++ API；其余全部 local |
 
-导出面由 `hook_sdk.map`（链接器 version script）加 `-fvisibility=hidden` 双重限制，LSPlant / dex_builder / phmap 的内部符号全部是 local。Java 侧的 native 方法在 `JNI_OnLoad` 里用 `RegisterNatives` 注册，不导出任何 `Java_*` 符号。
+导出面由 `hook_sdk.map`（链接器 version script）加 `-fvisibility=hidden` 双重限制。Java 侧的 native 方法在 `JNI_OnLoad` 里用 `RegisterNatives` 注册。
 
-`JNI_OnLoad` 的行为：
-
-1. 定位 libart.so，初始化 LSPlant（期间会在 libart 的十几个函数上安装 inline hook，这是 Java hook 能长期生效的前提）。
-2. 如果宿主带有 `com.io.hook.HookBridge` / `com.io.hook.MainActivity`，注册它们的 native 方法；**没有这两个类也不会加载失败**，此时 so 只走 native API。
+`JNI_OnLoad` 做的事：初始化 LSPlant（期间在 libart 的十几个函数上安装 inline hook，这是 Java hook 能长期生效的前提）、启动 native 引擎、安装检测面处理。宿主没有 `com.io.hook.*` 这些类时 so 照常加载，只走 native API；用 `dlopen` 注入的场景则自己调一次 `hook::HookBridge::init(env)`。
 
 检查 APK：
 
 ```bash
 unzip -l app/build/outputs/apk/release/app-release-unsigned.apk | grep '\.so$'
 # 只应有一行：lib/arm64-v8a/libhook.so
-
-llvm-readelf --dyn-syms -W libhook.so | awk '$7!="UND" && $8!=""{print $8}'
 ```
 
 ---
@@ -75,8 +78,7 @@ llvm-readelf --dyn-syms -W libhook.so | awk '$7!="UND" && $8!=""{print $8}'
 #include "hook_sdk.h"
 
 // 安装 hook：对 target 的调用改为执行 replace，参数和返回值不变。
-// orig_func 指向原函数的跳板。线程安全。
-// 返回 HOOK_OK 或下面的负数错误码。
+// orig_func 指向原函数的跳板。线程安全。返回 HOOK_OK 或负数错误码。
 int HookInstall(void *target, void *replace, void **orig_func);
 
 // 卸载 hook，恢复原指令。
@@ -111,10 +113,7 @@ __attribute__((noinline))
 int get_secret_value() { return 42; }
 
 int (*orig_get_secret_value)() = NULL;
-
-int fake_get_secret_value() {
-    return orig_get_secret_value() + 1000;
-}
+int fake_get_secret_value() { return orig_get_secret_value() + 1000; }
 
 void install_hook() {
     void *target = (void *)get_secret_value;
@@ -126,26 +125,122 @@ void remove_hook() {
     HookUninstall((void *)get_secret_value);   // 恢复返回 42
 }
 
-// 在别的库里找符号
 void *getpid_addr = HookResolveSymbol("libc.so", "getpid");
 ```
 
 ### 工作原理
 
-- **目标处只覆盖一条指令。** 入口被替换成一条 `B`：replacement 在 ±128MB 内直接跳过去；否则跳到目标附近的一个跳转桩（`LDR X17, =replace ; BR X17 ; .quad replace`）。单条 32 位写入天然原子，别的线程不可能看到写了一半的补丁；函数入口之后的字面量池、跳转表也永远不会被覆盖。
-- **跳板**（原函数）= 重定位后的第一条指令 + 一条直接 `B` 回到 `target+4`。跳板分配在目标 64MB 以内，所以回跳永远是直接分支：不破坏任何寄存器，也不会通过间接分支落进 BTI 保护的页面中间。
-- **指令重定位**覆盖全部 PC 相对指令：`B`、`BL`、`B.cond`、`CBZ/CBNZ`、`TBZ/TBNZ`、`LDR literal`（W / X / LDRSW / S / D / Q，PRFM 当作提示丢弃）、`ADR`、`ADRP`。条件分支在可达范围内用「取反分支 + 直接 `B`」，不占用寄存器；只有 `LDR literal` 和 `ADR(P)` 需要 X17 做中转（函数入口处 X17 本来就是死寄存器）。
-- **PAC / BTI**：`paciasp`、`bti c` 这类入口指令原样搬进跳板，跳板页面不受 BTI 约束，签名/认证链路保持不变。
-- **线程安全**：注册表和内存池各有一把锁；`*orig_func` 在打补丁之前发布，replacement 一进来就能拿到有效的原函数；卸载后跳板不回收（可能还有线程在里面执行）。
-- **权限**：改代码时只临时给页面加 W 位（全程保持可执行），写完恢复成 `/proc/self/maps` 里原来的保护。
+- **目标处只覆盖一条指令。** 入口被替换成一条 `B`：replacement 在 ±128MB 内直接跳过去，否则跳到目标附近的跳转桩（`LDR X17, =replace ; BR X17 ; .quad replace`）。单条 32 位写入天然原子；入口之后的字面量池、跳转表永远不会被覆盖。
+- **跳板**（原函数）= 重定位后的第一条指令 + 一条直接 `B` 回到 `target+4`。跳板分配在目标 64MB 以内，回跳永远是直接分支：不破坏寄存器，也不会经间接分支落进 BTI 保护的页面中间。
+- **指令重定位**覆盖全部 PC 相对指令：`B`、`BL`、`B.cond`、`CBZ/CBNZ`、`TBZ/TBNZ`、`LDR literal`（W / X / LDRSW / S / D / Q，PRFM 当提示丢弃）、`ADR`、`ADRP`。`AL`/`NV` 在 A64 里都是无条件跳转，按 `B` 处理。
+- **线程安全**：注册表和内存池各有一把锁；`*orig_func` 在打补丁之前发布；卸载后跳板不回收（可能还有线程在里面执行）。
+- **权限**：改代码时只临时给页面加 W 位（全程保持可执行），写完恢复成 maps 里原来的保护。
 
 ---
 
-## 三、Java 方法 Hook (HookBridge + LSPlant)
+## 三、Java Hook — native 引擎（纯 C++，无 dex）
 
-基于 LSPlant，提供 Xposed 风格的 before/after 回调，支持优先级和同一方法多个回调。
+默认引擎。不需要任何 Java 桥接类，适合只注入一个 so 的场景。
 
-### HookBridge
+### 工作原理
+
+把目标方法**原地改成 ART 原生方法**：`access_flags` 加 `kAccNative`，`data` 指向运行时生成的 JNI 跳板，入口换成 `art_quick_generic_jni_trampoline`。此后解释器、AOT/JIT、反射三类调用方都按 ART 调 native 方法的标准路径进来——栈帧、GC、`synchronized` 加锁、异常传播全由 ART 自己的 Generic JNI 机制处理，对运行时来说它就是一个合法的 native 方法。原方法用 LSPlant 同款 `ArtMethod` 拷贝做 backup，调原方法就是 `CallNonvirtual*MethodA` / `CallStatic*MethodA`。
+
+跳板按 shorty 生成并缓存：把 JNI ABI 的参数（`x0` = JNIEnv、`x1` = this、整型/引用 `x2–x7`、浮点 `d0–d7`、其余走栈）打包成 `jvalue[]`，交给 C++ 分派；返回值按类型放回 `x0` / `d0`。全程不装箱。
+
+LSPlant 对 libart 的那十几个 hook 全部复用，只替换了"生成 dex hooker 类"那一步。
+
+### C++ API
+
+```cpp
+#include "hook_java.h"
+
+class MyHook : public hook::MethodHook {
+    void before(hook::Param &p) override {
+        if (p.argInt(0) == 1) p.setArg(0, 2);
+        if (p.argUtf8(1) == "secret") p.skipOriginal();   // 跳过原方法，返回当前结果
+    }
+    void after(hook::Param &p) override {
+        p.setResult(p.resultInt() * 2);
+    }
+};
+
+hook::HookBridge::init(env);   // JNI_OnLoad 里调过就不用再调；幂等
+
+auto h = hook::HookBridge::hook(env, "android.app.Activity", "onCreate",
+                                "(Landroid/os/Bundle;)V", new MyHook());
+h.unhook();
+```
+
+```cpp
+namespace hook {
+
+class MethodHook {            // 调用方拥有对象，必须比 hook 活得久
+public:
+    int priority = 50;       // 高的先跑 before、后跑 after
+    virtual void before(Param &) {}
+    virtual void after(Param &) {}
+};
+
+class Param {                 // 一次调用，引用只在回调期间有效
+public:
+    JNIEnv *env;
+    jobject thisObject;                         // 静态方法为 null
+    size_t argCount();
+    const char *shorty();                      // 返回类型 + 各参数类型
+    jint argInt(size_t i);  jlong argLong(i);  jboolean argBoolean(i);  jbyte argByte(i);
+    jchar argChar(i);      jshort argShort(i); jfloat argFloat(i);     jdouble argDouble(i);
+    jobject argObject(i);  jstring argString(i);  std::string argUtf8(i);
+    void setArg(size_t i, jint / jlong / jboolean / jbyte / jchar / jshort / jfloat / jdouble / jobject);
+    jint resultInt();  jlong resultLong();  ...  jobject resultObject();
+    void setResult(jint / jlong / ... / jobject);   // 跳过原方法
+    void skipOriginal();
+    jthrowable getThrowable();  void setThrowable(jthrowable);
+    void setThrowable(const char *class_name, const char *message);
+    void clearThrowable();                        // 原方法抛了异常时，吞掉并返回当前结果
+};
+
+class Unhook { void unhook() const; bool isHooked() const; MethodHook *callback() const; };
+
+class HookBridge {
+public:
+    struct Options { bool hideFromReflection = true; bool hideFromStackTraces = true; };
+    static bool init(JNIEnv *env);                        // 默认选项
+    static bool init(JNIEnv *env, const Options &options); // 以第一次调用为准
+    static bool isInitialized();
+    static Unhook hook(JNIEnv *, jobject method, MethodHook *);
+    static Unhook hook(JNIEnv *, jclass clazz, jmethodID method, MethodHook *);
+    static Unhook hook(JNIEnv *, jclass clazz, const char *name, const char *signature, MethodHook *);
+    static std::vector<Unhook> hookAllMethods(JNIEnv *, jclass clazz, const char *name, MethodHook *);
+    static std::vector<Unhook> hookAllConstructors(JNIEnv *, jclass clazz, MethodHook *);
+    static void unhook(JNIEnv *, jobject method, MethodHook *);
+    static void unhook(JNIEnv *, jclass clazz, jmethodID method, MethodHook *);
+    static bool isHooked(JNIEnv *, jobject method);
+    static bool isHooked(JNIEnv *, jclass clazz, jmethodID method);
+    static bool deoptimize(JNIEnv *, jobject method);
+    static bool deoptimize(JNIEnv *, jclass clazz, jmethodID method);
+    static jvalue invokeOriginal(JNIEnv *, jobject method, jobject thiz, const jvalue *args);
+    static jvalue invokeOriginal(JNIEnv *, jclass clazz, jmethodID method, jobject thiz, const jvalue *args);
+};
+
+}  // namespace hook
+```
+
+语义和 Java 版一致：before 里 `setResult` / `setThrowable` 会跳过原方法和低优先级的 before；before 抛异常的回调被跳过；after 抛异常的回调不改变结果；原方法抛的异常默认继续抛，after 里可以 `clearThrowable()`。
+
+### 约定
+
+- `init()` 要在 `JNI_OnLoad` 里、或在**没有 Java 调用帧的 native 线程**上调：LSPlant 要读隐藏成员，只有这两种上下文允许。之后 `hook()` 可以在任意线程调。
+- hook 隐藏方法时同样要求当时的 JNI 调用上下文是可信的。
+- 不支持抽象方法、接口 default 方法、Proxy 方法。
+- 一个方法超过 40 个参数时 `hook()` 失败。
+- 检测面默认自动处理（`Options` 可关）：`Modifier.isNative()` 对被 hook 的方法保持 false，`toString()` 不露 native；堆栈里被 hook 方法的帧不再显示成 `Native Method`——原方法正在执行时那一帧直接去掉（原方法自己的帧带着真实行号），在回调里取的堆栈则改写成普通代码的样子。已知的残留：JVMTI、调试器、ANR trace 里仍然看得到 native。
+
+---
+
+## 四、Java Hook — dex 引擎（HookBridge + LSPlant）
+
+Java 侧 `HookBridge.hookMethod(...)` 走这条路线（LSPlant 原实现），API 没变：
 
 ```java
 public final class HookBridge {
@@ -160,71 +255,30 @@ public final class HookBridge {
 }
 ```
 
-### MethodHook / MethodReplacement
-
-```java
-public abstract class MethodHook implements Comparable<MethodHook> {
-    public static final int PRIORITY_HIGHEST = 10000;
-    public static final int PRIORITY_DEFAULT  = 50;
-    public static final int PRIORITY_LOWEST   = -10000;
-
-    protected void before(HookParam param) throws Throwable {}
-    protected void after(HookParam param) throws Throwable {}
-
-    public static class HookParam {
-        public Member method;
-        public Object thisObject;
-        public Object[] args;                 // 可修改
-        public Object getResult();
-        public void setResult(Object result);  // 跳过原方法
-        public Throwable getThrowable();
-        public void setThrowable(Throwable t); // 让方法抛异常
-    }
-}
-
-public abstract class MethodReplacement extends MethodHook {
-    protected abstract Object replace(HookParam param) throws Throwable;
-    public static final MethodReplacement DO_NOTHING;
-    public static MethodReplacement returnConstant(Object value);
-}
-```
-
-### 使用示例
+`MethodHook` / `MethodReplacement` 的用法见源码注释；示例：
 
 ```java
 Method target = MainActivity.class.getMethod("computeValue", int.class, int.class);
 
-// before/after：改参数和返回值
 MethodHook.Unhook unhook = HookBridge.hookMethod(target, new MethodHook() {
-    @Override
-    protected void before(HookParam param) {
-        param.args[0] = 100;
-        param.args[1] = 200;
-    }
-
-    @Override
-    protected void after(HookParam param) {
-        param.setResult((int) param.getResult() * 5);
-    }
+    @Override protected void before(HookParam param) { param.args[0] = 100; param.args[1] = 200; }
+    @Override protected void after(HookParam param)  { param.setResult((int) param.getResult() * 5); }
 });
-unhook.unhook();   // 恢复
+unhook.unhook();
 
-// 直接替换
 HookBridge.hookMethod(target, MethodReplacement.returnConstant(9999));
-
-// 绕过 hook 调原方法
 Object result = HookBridge.invokeOriginalMethod(target, null, new Object[]{10, 20});
 ```
 
 ---
 
-## 四、构建
+## 五、构建
 
-依赖：Android Studio / Gradle 9.4.1（wrapper 自带）、NDK `29.0.14206865`、CMake `4.1.2`、JDK 21、`compileSdk` 36.1。
+依赖：Gradle 9.4.1（wrapper 自带）、NDK `29.0.14206865`、CMake `4.1.2`、JDK 21、`compileSdk` 36.1。
 
 ```bash
-./gradlew assembleDebug                       # 调试包
-./gradlew assembleRelease                     # release 包（未签名）
+ANDROID_HOME=~/Android/Sdk bash ./gradlew assembleDebug     # gradlew 没有执行位，用 bash 跑
+ANDROID_HOME=~/Android/Sdk bash ./gradlew assembleRelease   # 未签名
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell am start -n com.io.hook/.MainActivity
 ```
@@ -242,9 +296,9 @@ cmake --build build
 
 ---
 
-## 五、自测
+## 六、自测
 
-App 有三个按钮：`Run all`、`Inline hook`、`Java hook`，结果同时输出到 logcat（tag `HookDemo`）。也可以不点界面直接跑：
+App 有四个按钮：`Run all`、`Inline hook`、`Java hook`（dex 引擎）、`C++ native`（native 引擎）。结果同时输出到 logcat（tag `HookDemo`）。不点界面直接跑：
 
 ```bash
 adb shell am start -n com.io.hook/.MainActivity --ez selftest true
@@ -253,35 +307,40 @@ adb logcat -d -s HookDemo:I
 
 | 套件 | 覆盖 |
 |---|---|
-| Inline hook（28 项） | 普通函数、16 参数（含栈传参）、浮点参数、16 字节结构体返回；入口为 ADRP / CBZ / CBNZ / TBZ / B.cond / B / BL / PRFM / LDR W·X·SW·D·S·Q literal；hook 其它库的函数（libc `getpid`）；1GB 外的远目标走跳转桩；带负载 hook/unhook 500 轮；8 线程并发 hook；错误码；重复 hook；符号解析 |
-| Java hook（14 项） | before/after 改参数和返回值、invokeOriginalMethod、returnConstant、DO_NOTHING、实例方法 thisObject、hookAllMethods、hookAllConstructors、优先级顺序、部分 unhook、原方法异常、setThrowable、回调抛异常、hook/unhook 200 次、框架方法（`java.lang.Character`） |
+| Inline hook（28 项） | 普通函数、16 参数、浮点参数、结构体返回；入口为 ADRP / CBZ / CBNZ / TBZ / B.cond / B / BL / PRFM / LDR 各宽度 literal；hook libc `getpid`；1GB 外远目标走跳转桩；带负载 hook/unhook 500 轮；8 线程并发；错误码；符号解析 |
+| Java hook · dex 引擎（14 项） | before/after、invokeOriginal、returnConstant、hookAllMethods、hookAllConstructors、优先级、异常、hook/unhook 200 次、框架方法 |
+| Java hook · native 引擎（24 项） | 静态/实例/构造函数；15 个混合参数（整型与浮点寄存器溢出到栈）；全部返回类型；String/Object；void；异常重抛与吞掉；setThrowable；synchronized；invokeOriginal；hookAllMethods；`Method.invoke`；优先级；回调抛 C++ 异常；回调里自我 unhook；hook/unhook 100 次；`Modifier.isNative()`；原方法内和回调内的堆栈；deoptimize |
 
 实测（2026-11-30，SELinux Enforcing）：
 
 | 设备 | 系统 | debug 包 | release 包 |
 |---|---|---|---|
-| Pixel 5 | Android 14 | 42/42 | 42/42 |
-| 云机 22041211AC (MT6895) | Android 14 / HyperOS | 42/42 | 42/42 |
+| Pixel 5 | Android 14 | 66/66 | 66/66 |
+| 云机 22041211AC (MT6895) | Android 14 / HyperOS | 66/66 | 66/66 |
 
 ---
 
-## 六、反检测
+## 七、反检测
 
 | 措施 | 说明 |
 |---|---|
-| LSPlant 类名混淆 | 生成的类名 `a0`、`a1`…，字段名 `b`，source name 为空 |
+| native 引擎不留 dex 痕迹 | 没有新 ClassLoader、没有新 dex 文件，ClassLoader 枚举 / DexFile cookie / JVMTI ClassFileLoadHook 都看不到 |
+| Modifier / toString | 被 hook 的方法 `Modifier.isNative()` 仍是 false |
+| 堆栈 | 被 hook 方法的帧不再显示成 `Native Method` |
+| LSPlant 类名混淆 | dex 引擎生成的类名 `a0`、`a1`…，字段名 `b`，source name 为空 |
 | RegisterNatives | 不导出 `Java_com_io_hook_*` 符号 |
-| 导出面收口 | dynsym 只有 6 个符号，看不出 LSPlant / dex_builder 的痕迹 |
+| 导出面收口 | dynsym 里只有公开 API，看不出 LSPlant / dex_builder 的痕迹 |
 | 无网络 | 不开端口、不要 `INTERNET` 权限 |
 
-注意：`LSPlant`、`LSPHooker_` 这些**字符串**仍然在 rodata 里（LSPlant 的日志 tag、`ScopedSuspendAll` 的名字、默认值字面量），扫描 so 文件可以看得到。
+注意：`LSPlant`、`LSPHooker_` 这些**字符串**仍然在 rodata 里（LSPlant 的日志 tag、默认值字面量），扫描 so 文件可以看得到。
 
 ---
 
-## 七、已知限制
+## 八、已知限制
 
 - 只支持 arm64。
-- 跳板必须在目标 64MB 以内有可映射的空隙，否则 `HookInstall` 返回 `HOOK_ERR_ALLOC`（不会退化成不安全的写法）。
-- 跳板和跳转桩不回收：卸载后如果再次 hook 同一目标会重新分配。
-- 没有停止世界的机制。别的线程恰好从函数入口**之后**跳进被覆盖的那一条指令时，会先经过 replacement——这是所有 inline hook 框架共有的限制，所以目标处只覆盖一条指令，把窗口压到最小。
-- HookBridge 的回调里不要再次同步调用被 hook 的方法本身，会经过 hook 形成递归；需要调原方法用 `invokeOriginalMethod`。
+- inline hook 的跳板必须在目标 64MB 以内有可映射的空隙，否则 `HookInstall` 返回 `HOOK_ERR_ALLOC`。
+- 跳板、跳转桩和 native 引擎的 hook 状态都不回收：卸载后再次 hook 同一目标会重新分配。
+- 没有停止世界的机制。别的线程恰好从函数入口**之后**跳进被覆盖的那一条指令时会先经过 replacement——所以目标处只覆盖一条指令，把窗口压到最小。
+- `deoptimize()` 只对方法自身生效；已经把被 hook 方法内联进去的调用方，要分别 deoptimize 才会走到 hook。
+- 在回调里再同步调用被 hook 的方法本身会经过 hook 形成递归；要调原方法用 `invokeOriginal`。

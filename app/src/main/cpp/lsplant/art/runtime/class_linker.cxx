@@ -342,7 +342,13 @@ private:
         }
     }
 
+    // Android 12 起去优化用的 art_quick_to_interpreter_bridge。user 构建不导出它，
+    // Init 时按它的 C 辅助函数 artQuickToInterpreterBridge 扫描得到
+    inline static const void *interpreter_bridge_hint_ = nullptr;
+
 public:
+    static void SetInterpreterBridgeHint(const void *bridge) { interpreter_bridge_hint_ = bridge; }
+
     // 初始化所有 ClassLinker 相关的 hook：
     // 根据不同 Android API 级别选择性地安装 hook，包括 entry point 保护、
     // FixupStaticTrampolines 恢复、RegisterNative 重定向、可见性变更处理等
@@ -402,8 +408,13 @@ public:
                 // just in case
                 dummy->SetNonNative();
                 art_quick_to_interpreter_bridge_ = GetOptimizedCodeFor(dummy.get());
-            } else if (!handler(art_quick_to_interpreter_bridge_)) [[unlikely]] {
+            } else if (!handler(art_quick_to_interpreter_bridge_) && !interpreter_bridge_hint_)
+                [[unlikely]] {
                 return false;
+            }
+            if (!art_quick_to_interpreter_bridge_ && interpreter_bridge_hint_) {
+                LOGD("art_quick_to_interpreter_bridge located by scan: %p", interpreter_bridge_hint_);
+                art_quick_to_interpreter_bridge_ = const_cast<void *>(interpreter_bridge_hint_);
             }
             LOGD("art_quick_to_interpreter_bridge = %p", &art_quick_to_interpreter_bridge_);
         }

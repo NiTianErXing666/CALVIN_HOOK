@@ -1,5 +1,6 @@
 # Export surface of libhook.so. JNI_OnLoad registers the Java-side methods at
-# runtime, so no Java_* symbol needs to be visible.
+# runtime, so no Java_* symbol needs to be visible. The C++ Java-hook API is the
+# only other thing clients link against; hook::detail stays local.
 {
   global:
     JNI_OnLoad;
@@ -8,6 +9,12 @@
     HookIsHooked;
     HookResolveSymbol;
     HookStrError;
+    extern "C++" {
+      hook::HookBridge::*;
+      hook::Param::*;
+      hook::Unhook::*;
+      hook::MethodHook::*;
+    };
   local:
     *;
 };

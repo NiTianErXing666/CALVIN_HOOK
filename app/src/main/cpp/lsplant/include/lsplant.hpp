@@ -152,6 +152,32 @@ struct InitInfo {
 [[nodiscard, maybe_unused, gnu::visibility("default")]] bool Deoptimize(JNIEnv *env,
                                                                         jobject method);
 
+/// \brief Hook a Java method without generating any dex.
+///
+/// The target itself becomes an ART native method bound to \p native_fn, so
+/// interpreter, AOT/JIT and reflection callers all reach it through the
+/// runtime's generic JNI path.
+/// \param[in] env The Java environment.
+/// \param[in] target_method The method or constructor to hook. Must not be null.
+/// \param[in] native_fn The replacement, in the standard JNI calling convention
+/// with declared parameter types matching the target's shorty, e.g.
+/// \code{.cpp}
+/// jint f(JNIEnv* env, jclass clazz, jint a, jint b);  // static (II)I
+/// \endcode
+/// \return The backup, a copy of the original, as an ArtMethod pointer. Use it
+/// as the jmethodID of CallNonvirtual*MethodA / CallStatic*MethodA to call the
+/// original. null if the hook fails.
+/// \note Proxy and abstract methods cannot be hooked this way.
+/// \note Thread safe, but not atomic for the same \p target_method, like Hook().
+[[nodiscard, maybe_unused, gnu::visibility("default")]] void *HookNative(JNIEnv *env,
+                                                                         jobject target_method,
+                                                                         void *native_fn);
+
+/// \brief The ArtMethod pointer behind a reflected method or constructor.
+/// \return null if \p method is not a java.lang.reflect.Executable.
+[[nodiscard, maybe_unused, gnu::visibility("default")]] void *GetArtMethod(JNIEnv *env,
+                                                                           jobject method);
+
 /// \brief Get the registered native function pointer of a native function. It helps user to hook
 /// native methods directly by backing up the native function pointer this function returns and
 /// env->registerNatives another native function pointer.

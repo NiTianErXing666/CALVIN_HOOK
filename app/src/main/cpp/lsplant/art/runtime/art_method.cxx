@@ -145,6 +145,22 @@ public:
         SetAccessFlags(access_flags);
     }
 
+    // 把方法原地改成 ART 原生方法：入口换成 Generic JNI 跳板，JNI 函数存进 data。
+    // 此后解释器 / AOT / JIT / 反射的调用都按"调用 native 方法"的标准路径进入 native_fn，
+    // 栈帧、GC、锁、异常传播全部由 ART 自己处理，不需要任何 dex。
+    // 先写 data 再换入口：已经看到新入口的线程必须能取到有效的函数。
+    void SetNativeBinding(void *native_fn, const void *generic_jni_stub) {
+        auto access_flags = GetAccessFlags();
+        access_flags |= kAccNative | kAccCompileDontBother;
+        // kAccFastNative / kAccCriticalNative share their bits with the nterp fast-path
+        // flags a Java method may carry. Once the method is native they change meaning,
+        // and CriticalNative would drop JNIEnv and the receiver from the call.
+        access_flags &= ~(kAccPreCompiled | kAccFastNative | kAccCriticalNative);
+        SetData(native_fn);
+        SetEntryPoint(const_cast<void *>(generic_jni_stub));
+        SetAccessFlags(access_flags);
+    }
+
     // 清除内联缓存（intrinsic）标记，防止 ART 将该方法作为内建函数优化
     void SetNonIntrinsic() {
         if (SetNotIntrinsic_) [[likely]] {
@@ -444,12 +460,21 @@ public:
     // 返回 entry_point 字段在 ArtMethod 结构中的偏移量，供外部模块使用
     static size_t GetEntryPointOffset() { return entry_point_offset; }
 
+    // art_quick_generic_jni_trampoline 的地址（libart 导出表里没有，由 Init 时扫描得到）
+    inline static const void *generic_jni_stub_ = nullptr;
+
+    static void SetGenericJniStub(const void *stub) { generic_jni_stub_ = stub; }
+
+    static bool HasGenericJniStub() { return generic_jni_stub_ != nullptr; }
+
     // 公开访问标志常量，对应 ART 内部的 access_flags 位域
     constexpr static uint32_t kAccPublic = 0x0001;           // 方法/字段/类公开访问
     constexpr static uint32_t kAccPrivate = 0x0002;          // 方法/字段私有访问
     constexpr static uint32_t kAccProtected = 0x0004;        // 方法/字段受保护访问
     constexpr static uint32_t kAccStatic = 0x0008;           // 静态成员
     constexpr static uint32_t kAccNative = 0x0100;           // 本地方法（JNI 实现）
+    constexpr static uint32_t kAccFastNative = 0x00080000;      // @FastNative（与 nterp 快速路径标志共用位）
+    constexpr static uint32_t kAccCriticalNative = 0x00100000;  // @CriticalNative（同上）
     constexpr static uint32_t kAccFinal = 0x0010;            // 不可重写/覆盖
     constexpr static uint32_t kAccAbstract = 0x0400;         // 抽象方法，无方法体
     constexpr static uint32_t kAccConstructor = 0x00010000;  // 构造函数标记（<init>/<clinit>）

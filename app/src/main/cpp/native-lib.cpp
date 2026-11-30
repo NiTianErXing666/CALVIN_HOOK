@@ -14,9 +14,14 @@
 #include <utility>
 #include <vector>
 
-#include "elf_symbol_resolver.h"
+#include "hook_java.h"
 #include "hook_sdk.h"
 #include "lsplant.hpp"
+
+#include <string>
+
+// selftest_java_hook.cpp
+std::string RunJavaHookSelfTest(JNIEnv *env);
 
 #define LOG_TAG "HookDemo"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
@@ -24,14 +29,12 @@
 
 namespace {
 
-std::atomic<bool> g_lsplant_initialized{false};
-
 // ============================================================
 // HookBridge native methods (registered via RegisterNatives)
 // ============================================================
 
 jobject NativeHook(JNIEnv *env, jclass, jobject entry, jobject original, jobject callback) {
-    if (!g_lsplant_initialized.load()) {
+    if (!hook::HookBridge::isInitialized()) {
         LOGE("HookBridge.nHook: LSPlant not initialized");
         return nullptr;
     }
@@ -39,22 +42,22 @@ jobject NativeHook(JNIEnv *env, jclass, jobject entry, jobject original, jobject
 }
 
 jboolean NativeUnhook(JNIEnv *env, jclass, jobject target) {
-    if (!g_lsplant_initialized.load()) return JNI_FALSE;
+    if (!hook::HookBridge::isInitialized()) return JNI_FALSE;
     return lsplant::UnHook(env, target) ? JNI_TRUE : JNI_FALSE;
 }
 
 jboolean NativeDeoptimize(JNIEnv *env, jclass, jobject method) {
-    if (!g_lsplant_initialized.load()) return JNI_FALSE;
+    if (!hook::HookBridge::isInitialized()) return JNI_FALSE;
     return lsplant::Deoptimize(env, method) ? JNI_TRUE : JNI_FALSE;
 }
 
 jboolean NativeIsHooked(JNIEnv *env, jclass, jobject method) {
-    if (!g_lsplant_initialized.load()) return JNI_FALSE;
+    if (!hook::HookBridge::isInitialized()) return JNI_FALSE;
     return lsplant::IsHooked(env, method) ? JNI_TRUE : JNI_FALSE;
 }
 
 jboolean NativeIsInitialized(JNIEnv *, jclass) {
-    return g_lsplant_initialized.load() ? JNI_TRUE : JNI_FALSE;
+    return hook::HookBridge::isInitialized() ? JNI_TRUE : JNI_FALSE;
 }
 
 // ============================================================
@@ -756,6 +759,10 @@ std::string RunInlineTests() {
 // MainActivity native methods
 // ============================================================
 
+jstring NativeRunNativeHookTests(JNIEnv *env, jclass) {
+    return env->NewStringUTF(RunJavaHookSelfTest(env).c_str());
+}
+
 jstring NativeRunInlineTests(JNIEnv *env, jclass) {
     const std::string report = RunInlineTests();
     return env->NewStringUTF(report.c_str());
@@ -788,32 +795,9 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *) {
     JNIEnv *env = nullptr;
     if (vm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) != JNI_OK) return JNI_ERR;
 
-    // Inline hooks on libart keep ART from undoing Java hooks; LSPlant installs them below.
-    if (!InitElfSymbolResolver()) LOGE("libart.so not found, Java hooks will not work");
-
-    // Generated class/field/source names look like proguard output instead of
-    // LSPlant's defaults, which detectors scan for.
-    lsplant::InitInfo info;
-    info.inline_hooker = [](void *target, void *hooker) -> void * {
-        void *orig = nullptr;
-        return HookInstall(target, hooker, &orig) == HOOK_OK ? orig : nullptr;
-    };
-    info.inline_unhooker = [](void *func) -> bool { return HookUninstall(func) == HOOK_OK; };
-    info.art_symbol_resolver = [](std::string_view symbol) -> void * { return ArtSymbolResolver(symbol); };
-    info.art_symbol_prefix_resolver = [](std::string_view prefix) -> void * {
-        return ArtSymbolPrefixResolver(prefix);
-    };
-    info.generated_class_name = "a";
-    info.generated_source_name = "";
-    info.generated_field_name = "b";
-    info.generated_method_name = "{target}";
-
-    if (lsplant::Init(env, info)) {
-        g_lsplant_initialized.store(true);
-        LOGI("LSPlant initialized");
-    } else {
-        LOGE("LSPlant initialization failed, Java hooks are disabled");
-    }
+    // Starts LSPlant (which installs the inline hooks on libart that keep Java hooks
+    // alive) and the hooks that hide the native engine from reflection and stack traces.
+    if (!hook::HookBridge::init(env)) LOGE("Java hooks are disabled");
 
     static const JNINativeMethod kBridgeMethods[] = {
         {"nHook", "(Ljava/lang/Object;Ljava/lang/reflect/Member;Ljava/lang/reflect/Method;)Ljava/lang/reflect/Method;",
@@ -828,6 +812,7 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *) {
 
     static const JNINativeMethod kMainMethods[] = {
         {"nativeRunInlineTests", "()Ljava/lang/String;", reinterpret_cast<void *>(NativeRunInlineTests)},
+        {"nativeRunNativeHookTests", "()Ljava/lang/String;", reinterpret_cast<void *>(NativeRunNativeHookTests)},
     };
     RegisterNatives(env, "com/io/hook/MainActivity", kMainMethods,
                     sizeof(kMainMethods) / sizeof(kMainMethods[0]));
