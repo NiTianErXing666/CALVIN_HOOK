@@ -15,6 +15,7 @@ app/src/main/
 │   ├── CMakeLists.txt         # 只产出一个 SHARED 目标：libhook.so
 │   ├── hook_sdk.map           # 导出符号白名单
 │   ├── native-lib.cpp         # JNI_OnLoad、inline hook 自测
+│   ├── agent_entry.cpp        # hook_agent_main：被注入时的入口（dlopen 不跑 JNI_OnLoad）
 │   ├── hook_sdk/              # 引擎
 │   │   ├── include/
 │   │   │   ├── hook_sdk.h            # 公开 C API：inline hook
@@ -35,8 +36,13 @@ app/src/main/
 │   │       ├── java_hook_stealth.cpp  # 检测面处理（Modifier、堆栈）
 │   │       ├── selftest_java_hook*.cpp # native 引擎自测
 │   │       └── xz/                    # xz-embedded，解 .gnu_debugdata
-│   └── lsplant/               # ART 集成（LSPlant，静态链入）
-│       └── art/runtime/trampolines.cxx  # user 构建上定位 ART 的汇编跳板
+│   ├── lsplant/               # ART 集成（LSPlant，静态链入）
+│   │   └── art/runtime/trampolines.cxx  # user 构建上定位 ART 的汇编跳板
+│   └── injector/              # 注入工具 hook-inject（独立构建，见第八节）
+│       ├── remote.h/cpp       # ptrace 远程调用、读对方的 ELF 符号
+│       ├── main.cpp           # 命令行
+│       ├── probe.cpp          # 测试 payload libprobe.so
+│       └── build.sh           # 用 NDK 直接构建
 └── java/com/io/hook/
     ├── HookBridge.java        # Java 侧 hook 入口（dex 引擎）
     ├── MethodHook.java / MethodReplacement.java / JavaHookManager.java
@@ -336,7 +342,82 @@ adb logcat -d -s HookDemo:I
 
 ---
 
-## 八、已知限制
+## 八、注入工具 (hook-inject)
+
+`injector/` 是一个独立的小工具，照 frida-inject 的路子把一个 so 送进正在运行的进程并调用它的导出函数。静态链接的 arm64 可执行文件，不依赖 frida，不开端口。
+
+### 构建
+
+```bash
+bash app/src/main/cpp/injector/build.sh
+# 产物：injector/.build/hook-inject、injector/.build/libprobe.so
+```
+
+用的是和 App 相同的 NDK 29.0.14206865 / CMake 4.1.2（`build.sh` 里写死，可用 `ANDROID_HOME` 改 SDK 路径）。
+
+### 用法
+
+```bash
+adb push app/src/main/cpp/injector/.build/hook-inject app/src/main/cpp/injector/.build/libprobe.so libhook.so /data/local/tmp/
+adb shell chmod 755 /data/local/tmp/hook-inject
+adb shell /data/local/tmp/hook-inject --ps
+adb shell /data/local/tmp/hook-inject -n com.example.app                      # 注入 libhook.so 并调 hook_agent_main
+adb shell /data/local/tmp/hook-inject -p 1234 -l ./libprobe.so -e probe_main   # 换 payload、换入口
+adb shell /data/local/tmp/hook-inject -f com.example.app                      # 拉起 App 再注入
+adb logcat -d -s HookAgent HookProbe
+```
+
+| 选项 | 说明 |
+|---|---|
+| `-p, --pid PID` | 目标进程 |
+| `-n, --name NAME` | 按进程名（App 填包名）找，默认取 pid 最小的那个；`--all` 对全部匹配项注入 |
+| `-f, --spawn PACKAGE` | 先用 `cmd package resolve-activity` 查到启动 Activity，再 `cmd activity start-activity -n` 拉起，等进程出现再注入；`--proc NAME` 指定实际进程名，`--delay MS` 等它初始化（默认 500） |
+| `--wait SECONDS` | 等进程出现的秒数（默认 5，配合 `-n` / `-f`） |
+| `-l, --lib PATH` | 要注入的 so，默认 `/data/local/tmp/libhook.so` |
+| `-e, --entry SYMBOL` | 加载后调用的导出函数，签名 `void f()`；默认 `hook_agent_main`，填 `-` 不调 |
+| `-d, --direct` | 走 `dlopen(PATH)`，不走 memfd |
+| `-s, --ps` | 列出进程后退出 |
+| `-v, --verbose` | 打印各模块基址、函数地址、fd、句柄 |
+
+权限：root（`adb shell`）直接用；非 root 时要与目标同 uid——debuggable 的包可以 `run-as <包名>`，把 `hook-inject` 和 so 拷进包的数据目录再执行：
+
+```bash
+adb shell "run-as com.example.app sh -c 'cp /data/local/tmp/hook-inject /data/local/tmp/libprobe.so . && chmod 700 hook-inject && ./hook-inject -p \$(pidof com.example.app) -l ./libprobe.so -e probe_main'"
+```
+
+### 工作原理
+
+1. `PTRACE_ATTACH` 主线程（tid = pid），`PTRACE_GETREGSET` 保存寄存器。
+2. 从 `/proc/<pid>/maps` 找 `libc.so` 和 `linker64`，用 `process_vm_readv` 读对方的 ELF 头、`PT_DYNAMIC`、`.dynsym`（GNU hash 走最后一条链数符号）。`dlopen / dlsym / dlerror / android_dlopen_ext` **不在任何 ELF 的符号表里**：libc 只是引用它们，由 linker 运行时给出；能找到的是 linker 自己导出的 `__loader_android_dlopen_ext / __loader_dlopen / __loader_dlsym / __loader_dlerror`，比公开版多一个 caller 地址参数，传 0 表示默认命名空间。
+3. 远程调用：x0–x7 放参数，sp 挪到原 sp 下方 8KB（上面留作参数区），pc 指向函数，`x30 = 0` 当返回陷阱；`PTRACE_CONT` 后轮询 `waitpid`，等到 `SIGSEGV` 且 `pc == 0` 即返回，x0 是返回值；其它信号原样转发，`SIGSEGV` 但 `pc != 0` 说明目标函数里崩了。
+4. 送 payload：在目标里 `mmap` 一块内存，用 `process_vm_writev` 把 so 写进去，再让目标自己 `memfd_create("hook")` 并 `write` 进去。全程不经过文件路径；也不重开 `/proc/<pid>/fd/N`——run-as 下重开会被 SELinux 拒。
+5. `__loader_android_dlopen_ext(soname, RTLD_NOW, &extinfo, 0)`，`extinfo = { ANDROID_DLEXT_USE_LIBRARY_FD, fd }`：按 fd 加载，不检查命名空间的搜索路径。
+6. `__loader_dlsym(handle, entry, 0)` 找入口并调用，恢复寄存器，`PTRACE_DETACH`。出错时顺手调 `__loader_dlerror` 把 linker 的原话打出来。
+
+### 被注入的一侧
+
+`libhook.so` 导出 `hook_agent_main`（`agent_entry.cpp`），对应 frida 的 `frida_agent_main`：`dlopen` 不会跑 `JNI_OnLoad`，所以它起一个线程，`HookResolveSymbol("libart.so", "JNI_GetCreatedJavaVMs")` 拿 JavaVM（注入进来的库落在默认命名空间，`dlsym(RTLD_DEFAULT)` 看不见 libart），`AttachCurrentThread` 后 `hook::HookBridge::init(env)`，引擎就绪。日志 tag `HookAgent`（`starting in pid N` / `engine started`），release 包也打印。自己的 so 要接这套流程，照样导出一个 `hook_agent_main` 即可，用 `-e` 可以换成别的名字。
+
+### 实测（2026-12-01，SELinux Enforcing）
+
+| 设备 | 权限 | 结果 |
+|---|---|---|
+| RK3588（userdebug） | root | `-p` / `-n` / `-f` / `--direct` / `--ps` 都通；libprobe.so 进 launcher3、systemui；libhook.so 拉起 keyattestation 后注入，`engine started` |
+| Pixel 5（user，Magisk） | root（`sp -c`） | `-f` 拉起 deviceinfo / keyattestation 后注入 libhook.so，`engine started`；`-n` 注入 systemui 成功 |
+| Pixel 5（user） | run-as 同 uid | libprobe.so 进 debug 包 com.io.hook，memfd 路线 |
+| 云机 22041211AC（user） | run-as 同 uid | 同上 |
+
+### 限制
+
+- 只劫持主线程；目标在后台被冻结时 `PTRACE_ATTACH` 等不到响应，先用 `-f` 拉到前台。
+- `-f` 不是 frida 的 spawn gating：等进程出现再注入，App 开头的代码已经跑过。
+- 目标里已经有同名 so 时 linker 直接返回已有句柄，什么也不会发生——往 `com.io.hook` 里再注入 `libhook.so` 就是这种情况，换别的 App 测。
+- `--direct` 在 user 构建上对 `/data/local/tmp` 下的 so 会失败（`couldn't map ... Permission denied`，App 不能映射 `shell_data_file`），这就是默认走 memfd 的原因；要用 `--direct` 得把 so 放到目标能读的地方。
+- 注入只解决"进去"；进去了要 hook 什么，得自己写在 payload 的入口里。
+
+---
+
+## 九、已知限制
 
 - 只支持 arm64。
 - inline hook 的跳板必须在目标 64MB 以内有可映射的空隙，否则 `HookInstall` 返回 `HOOK_ERR_ALLOC`。

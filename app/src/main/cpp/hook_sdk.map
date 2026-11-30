@@ -9,6 +9,7 @@
     HookIsHooked;
     HookResolveSymbol;
     HookStrError;
+    hook_agent_main;
     extern "C++" {
       hook::HookBridge::*;
       hook::Param::*;

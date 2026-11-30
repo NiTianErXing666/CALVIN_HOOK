@@ -41,6 +41,7 @@ add_subdirectory(lsplant)
 # hook_sdk.map lists every exported symbol; everything else stays local.
 add_library(${CMAKE_PROJECT_NAME} SHARED
     native-lib.cpp
+    agent_entry.cpp
     # dex-free Java hook self-test, compiled in like the inline hook one
     selftest_java_hook.cpp
     selftest_java_hook_values.cpp
