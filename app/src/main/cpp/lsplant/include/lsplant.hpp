@@ -169,9 +169,31 @@ struct InitInfo {
 /// original. null if the hook fails.
 /// \note Proxy and abstract methods cannot be hooked this way.
 /// \note Thread safe, but not atomic for the same \p target_method, like Hook().
-[[nodiscard, maybe_unused, gnu::visibility("default")]] void *HookNative(JNIEnv *env,
-                                                                         jobject target_method,
-                                                                         void *native_fn);
+/// \param original_flags_out if not null, receives the access flags the method had before.
+/// \param before_bind called with the backup, with every thread suspended, right before
+/// the method is bound: from that moment calls can arrive on any thread.
+[[nodiscard, maybe_unused, gnu::visibility("default")]] void *HookNative(
+    JNIEnv *env, jobject target_method, void *native_fn, uint32_t *original_flags_out = nullptr,
+    const std::function<void(void *backup)> &before_bind = {});
+
+/// \brief First half of removing a HookNative() hook: LSPlant forgets it, the method stays
+/// bound to the native function (where, with no callbacks, it just runs the original).
+///
+/// A thread that read the entry point while the method was native reads ArtMethod::data
+/// later, after leaving the runnable state where suspend-all would cover it. Restoring the
+/// method while such a thread exists leaves it with a JNI frame for a non-native method,
+/// which aborts the next stack walk. So call this, count the calls inside the generic JNI
+/// trampoline, and call RestoreNativeHook() once the count is zero.
+[[nodiscard, maybe_unused, gnu::visibility("default")]] bool UnhookDeferred(JNIEnv *env,
+                                                                           jobject target_method);
+
+/// \brief Second half of removing a HookNative() hook, done in one suspend-all.
+/// \param backup as returned by HookNative().
+/// \param original_flags as received from HookNative().
+/// \param safe called with every thread suspended; when it returns false nothing happens.
+[[nodiscard, maybe_unused, gnu::visibility("default")]] bool RestoreNativeHook(
+    JNIEnv *env, jobject target_method, void *backup, uint32_t original_flags,
+    const std::function<bool()> &safe);
 
 /// \brief The ArtMethod pointer behind a reflected method or constructor.
 /// \return null if \p method is not a java.lang.reflect.Executable.

@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <utility>
@@ -16,6 +17,7 @@
 
 #include "hook_java.h"
 #include "hook_sdk.h"
+#include "java_hook_internal.h"
 #include "lsplant.hpp"
 
 #include <string>
@@ -33,26 +35,32 @@ namespace {
 // HookBridge native methods (registered via RegisterNatives)
 // ============================================================
 
+// LSPlant keeps its records in plain maps: hook, unhook and lookup are serialized with the
+// native engine, which takes the same lock around HookNative and UnHook.
 jobject NativeHook(JNIEnv *env, jclass, jobject entry, jobject original, jobject callback) {
     if (!hook::HookBridge::isInitialized()) {
         LOGE("HookBridge.nHook: LSPlant not initialized");
         return nullptr;
     }
+    std::lock_guard lock(hook::detail::LsplantMutex());
     return lsplant::Hook(env, original, entry, callback);
 }
 
 jboolean NativeUnhook(JNIEnv *env, jclass, jobject target) {
     if (!hook::HookBridge::isInitialized()) return JNI_FALSE;
+    std::lock_guard lock(hook::detail::LsplantMutex());
     return lsplant::UnHook(env, target) ? JNI_TRUE : JNI_FALSE;
 }
 
 jboolean NativeDeoptimize(JNIEnv *env, jclass, jobject method) {
     if (!hook::HookBridge::isInitialized()) return JNI_FALSE;
+    std::lock_guard lock(hook::detail::LsplantMutex());
     return lsplant::Deoptimize(env, method) ? JNI_TRUE : JNI_FALSE;
 }
 
 jboolean NativeIsHooked(JNIEnv *env, jclass, jobject method) {
     if (!hook::HookBridge::isInitialized()) return JNI_FALSE;
+    std::lock_guard lock(hook::detail::LsplantMutex());
     return lsplant::IsHooked(env, method) ? JNI_TRUE : JNI_FALSE;
 }
 
@@ -769,6 +777,29 @@ jstring NativeRunInlineTests(JNIEnv *env, jclass) {
 }
 
 // ============================================================
+// NativeHookTargets native methods (targets of the dex-free engine's self-test)
+// ============================================================
+
+jint NativeSum(JNIEnv *, jclass, jint a, jint b) { return a + b + 100; }
+
+// The stack as seen from inside a native method: what the backup of a hooked native
+// method looks at when a trace is taken while it runs.
+jobjectArray NativeTrace(JNIEnv *env, jclass) {
+    jclass throwable_class = env->FindClass("java/lang/Throwable");
+    if (!throwable_class) {
+        env->ExceptionClear();
+        return nullptr;
+    }
+    const jobject throwable =
+        env->NewObject(throwable_class, env->GetMethodID(throwable_class, "<init>", "()V"));
+    jobjectArray trace = static_cast<jobjectArray>(env->CallObjectMethod(
+        throwable, env->GetMethodID(throwable_class, "getStackTrace", "()[Ljava/lang/StackTraceElement;")));
+    env->DeleteLocalRef(throwable);
+    env->DeleteLocalRef(throwable_class);
+    return trace;
+}
+
+// ============================================================
 // JNI_OnLoad
 // ============================================================
 
@@ -816,6 +847,13 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *) {
     };
     RegisterNatives(env, "com/io/hook/MainActivity", kMainMethods,
                     sizeof(kMainMethods) / sizeof(kMainMethods[0]));
+
+    static const JNINativeMethod kTargetMethods[] = {
+        {"nativeSum", "(II)I", reinterpret_cast<void *>(NativeSum)},
+        {"nativeTrace", "()[Ljava/lang/StackTraceElement;", reinterpret_cast<void *>(NativeTrace)},
+    };
+    RegisterNatives(env, "com/io/hook/NativeHookTargets", kTargetMethods,
+                    sizeof(kTargetMethods) / sizeof(kTargetMethods[0]));
 
     return JNI_VERSION_1_6;
 }

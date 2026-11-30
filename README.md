@@ -156,6 +156,10 @@ void *getpid_addr = HookResolveSymbol("libc.so", "getpid");
 
 LSPlant 对 libart 的那十几个 hook 全部复用，只替换了"生成 dex hooker 类"那一步。
 
+**卸载为什么是两步的。** 经 Generic JNI 进入一个 native 方法的线程，先在 runnable 状态读入口点，`artQuickGenericJniTrampoline` 把它切到 native 状态之后才读 `ArtMethod::data` 并调用。切换点可以被挂起：如果 unhook 恰在这时挂起全部线程并还原方法，线程醒来后进入的就是一个已经不 native 的方法——跳到 `data` 里打包的 code item 偏移，压进去的 JNI 帧属于非 native 方法，下一次走栈（GC、CheckJNI）就 `CHECK(IsNative())`。所以 `unhook()` 只摘回调、抹记录，方法仍然绑在引擎的入口上（此时没有回调，经它进来的调用只是跑一遍原方法）；引擎在两个 trampoline 辅助函数上做了 wrap 来数"还在跳板里的调用"，数到 0 时再在一次 suspend-all 里把 backup 整个拷回去。这一步由一个闲置线程（`HookJanitor`）在后台完成，`unhook()` 自己从不等待。期间再次 `hook()` 同一个方法只是把回调加回去。
+
+**本来就叫 native 的方法**也可以 hook：backup 保留原来的函数指针，`Modifier.isNative()` 如实保持 true，堆栈里也不会多出一帧。
+
 ### C++ API
 
 ```cpp
@@ -192,11 +196,14 @@ class Param {                 // 一次调用，引用只在回调期间有效
 public:
     JNIEnv *env;
     jobject thisObject;                         // 静态方法为 null
+    bool isStatic();
+    void setThisObject(jobject);                // before 里换掉原方法的接收者；传 null 抛 NullPointerException
     size_t argCount();
     const char *shorty();                      // 返回类型 + 各参数类型
     jint argInt(size_t i);  jlong argLong(i);  jboolean argBoolean(i);  jbyte argByte(i);
     jchar argChar(i);      jshort argShort(i); jfloat argFloat(i);     jdouble argDouble(i);
     jobject argObject(i);  jstring argString(i);  std::string argUtf8(i);
+    // 下标越界：读返回 0，写无效
     void setArg(size_t i, jint / jlong / jboolean / jbyte / jchar / jshort / jfloat / jdouble / jobject);
     jint resultInt();  jlong resultLong();  ...  jobject resultObject();
     void setResult(jint / jlong / ... / jobject);   // 跳过原方法
@@ -206,7 +213,7 @@ public:
     void clearThrowable();                        // 原方法抛了异常时，吞掉并返回当前结果
 };
 
-class Unhook { void unhook() const; bool isHooked() const; MethodHook *callback() const; };
+class Unhook { void unhook() const; bool isHooked() const; bool hasReceiver() const; MethodHook *callback() const; };
 
 class HookBridge {
 public:
@@ -219,6 +226,9 @@ public:
     static Unhook hook(JNIEnv *, jclass clazz, const char *name, const char *signature, MethodHook *);
     static std::vector<Unhook> hookAllMethods(JNIEnv *, jclass clazz, const char *name, MethodHook *);
     static std::vector<Unhook> hookAllConstructors(JNIEnv *, jclass clazz, MethodHook *);
+    // 只对这一个实例的调用生效，其它接收者原样走原方法；实例是弱引用，被回收后回调不再触发
+    static Unhook hookInstance(JNIEnv *, jobject instance, jmethodID method, MethodHook *);
+    static Unhook hookInstance(JNIEnv *, jobject instance, const char *name, const char *signature, MethodHook *);
     static void unhook(JNIEnv *, jobject method, MethodHook *);
     static void unhook(JNIEnv *, jclass clazz, jmethodID method, MethodHook *);
     static bool isHooked(JNIEnv *, jobject method);
@@ -234,12 +244,40 @@ public:
 
 语义和 Java 版一致：before 里 `setResult` / `setThrowable` 会跳过原方法和低优先级的 before；before 抛异常的回调被跳过；after 抛异常的回调不改变结果；原方法抛的异常默认继续抛，after 里可以 `clearThrowable()`。
 
+围绕 `this` 的三件事：
+
+```cpp
+// 1. thisObject 在 before / after 里都能用：读字段、调方法
+struct Log : hook::MethodHook {
+    void before(hook::Param &p) override {
+        jclass c = p.env->GetObjectClass(p.thisObject);
+        jfieldID id = p.env->GetFieldID(c, "tag", "I");
+        tag = p.env->GetIntField(p.thisObject, id);
+    }
+    int tag = 0;
+};
+
+// 2. 只 hook 一个实例：别的 View 的 onClick 不经过回调
+hook::HookBridge::hookInstance(env, some_view, "setOnClickListener",
+                               "(Landroid/view/View$OnClickListener;)V", new ClickLog());
+
+// 3. 把这次调用转给另一个对象：原方法在 other 上执行，结果也是 other 的
+struct Redirect : hook::MethodHook {
+    void before(hook::Param &p) override { p.setThisObject(other); }
+};
+```
+
+实例 hook 和类级 hook 可以同时挂在同一个方法上，按优先级一起排序；实例 hook 按调用进来的接收者匹配，和前面回调有没有改过 `thisObject` 无关。
+
 ### 约定
 
 - `init()` 要在 `JNI_OnLoad` 里、或在**没有 Java 调用帧的 native 线程**上调：LSPlant 要读隐藏成员，只有这两种上下文允许。之后 `hook()` 可以在任意线程调。
 - hook 隐藏方法时同样要求当时的 JNI 调用上下文是可信的。
 - 不支持抽象方法、接口 default 方法、Proxy 方法。
 - 一个方法超过 40 个参数时 `hook()` 失败。
+- `hookInstance` 只接受非静态、非构造函数的方法；`setThisObject` 对静态调用无效。
+- `unhook()` 立即返回，不等正在执行的回调；方法真正还原在最后一个还在 JNI 跳板里的调用离开之后，由后台线程完成。所以 `unhook()` 之后紧接着 `Modifier.isNative()` 也不会露馅（检测面处理覆盖到还原为止），但 `unhook()` 里**不能**释放 `MethodHook` 对象——正在跑的回调可能还在用它，要确认没有回调在执行再释放。
+- `HookJanitor` 线程只在第一次有方法需要在后台还原时才创建，之后一直闲置等条件变量。
 - 检测面默认自动处理（`Options` 可关）：`Modifier.isNative()` 对被 hook 的方法保持 false，`toString()` 不露 native；堆栈里被 hook 方法的帧不再显示成 `Native Method`——原方法正在执行时那一帧直接去掉（原方法自己的帧带着真实行号），在回调里取的堆栈则改写成普通代码的样子。已知的残留：JVMTI、调试器、ANR trace 里仍然看得到 native。
 
 ---
@@ -315,14 +353,15 @@ adb logcat -d -s HookDemo:I
 |---|---|
 | Inline hook（28 项） | 普通函数、16 参数、浮点参数、结构体返回；入口为 ADRP / CBZ / CBNZ / TBZ / B.cond / B / BL / PRFM / LDR 各宽度 literal；hook libc `getpid`；1GB 外远目标走跳转桩；带负载 hook/unhook 500 轮；8 线程并发；错误码；符号解析 |
 | Java hook · dex 引擎（14 项） | before/after、invokeOriginal、returnConstant、hookAllMethods、hookAllConstructors、优先级、异常、hook/unhook 200 次、框架方法 |
-| Java hook · native 引擎（24 项） | 静态/实例/构造函数；15 个混合参数（整型与浮点寄存器溢出到栈）；全部返回类型；String/Object；void；异常重抛与吞掉；setThrowable；synchronized；invokeOriginal；hookAllMethods；`Method.invoke`；优先级；回调抛 C++ 异常；回调里自我 unhook；hook/unhook 100 次；`Modifier.isNative()`；原方法内和回调内的堆栈；deoptimize |
+| Java hook · native 引擎（36 项） | 静态/实例/构造函数；15 个混合参数（整型与浮点寄存器溢出到栈）；全部返回类型；String/Object；void；异常重抛与吞掉；setThrowable；synchronized；invokeOriginal；hookAllMethods；`Method.invoke`；优先级；回调抛 C++ 异常；回调里自我 unhook；hook/unhook 100 次；`Modifier.isNative()`；原方法内和回调内的堆栈；deoptimize；实例 hook（只对自己的接收者触发、按名字、和类级 hook 共存、接收者被回收后仍可 unhook）；`setThisObject`（转给另一个对象、传 null 抛 NPE）；`thisObject` 在 before/after 里可用、`isStatic()`；参数越界读写；hook 本来就 native 的方法（原函数可达、native 标志保持、堆栈不多帧）；4 线程边调边 hook/unhook 30 轮；压测之后方法恢复成普通 Java 方法 |
 
-实测（2026-11-30，SELinux Enforcing）：
+实测（2026-12-01，SELinux Enforcing）：
 
 | 设备 | 系统 | debug 包 | release 包 |
 |---|---|---|---|
-| Pixel 5 | Android 14 | 66/66 | 66/66 |
-| 云机 22041211AC (MT6895) | Android 14 / HyperOS | 66/66 | 66/66 |
+| Pixel 5 | Android 14 | 78/78（5 次） | 78/78（2 次） |
+| 云机 22041211AC (MT6895) | Android 14 / HyperOS | 78/78（2 次） | 78/78（3 次） |
+| RK3588 | Android 14 / userdebug | 78/78（2 次） | 78/78（2 次） |
 
 ---
 

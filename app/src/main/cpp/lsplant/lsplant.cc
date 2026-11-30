@@ -776,49 +776,96 @@ using ::lsplant::IsHooked;
     return nullptr;
 }
 
-// 公开 API：取消 hook，将目标方法从备份方法恢复，同时清理所有相关的记录
-[[maybe_unused]] bool UnHook(JNIEnv *env, jobject target_method) {
-    if (!target_method || !JNI_IsInstanceOf(env, target_method, executable)) {
-        LOGE("target method is not an executable");
-        return false;
-    }
-    auto *target = ArtMethod::FromReflectedMethod(env, target_method);
+namespace {
+
+// What LSPlant remembers about a hooked method. Forgetting it is the first half of every unhook.
+struct HookRecord {
+    art::ArtMethod *target = nullptr;
     jobject reflected_backup = nullptr;
     art::ArtMethod *backup = nullptr;
     jmethodID backup_method = nullptr;
     bool native = false;
     uint32_t original_flags = 0;
+};
+
+// Takes the method out of the tables. False when it is not hooked.
+bool ForgetHooked(JNIEnv *env, jobject target_method, HookRecord &record) {
+    if (!target_method || !JNI_IsInstanceOf(env, target_method, executable)) {
+        LOGE("target method is not an executable");
+        return false;
+    }
+    record.target = ArtMethod::FromReflectedMethod(env, target_method);
     if (!hooked_methods_.erase_if(
-            target,
-            [&reflected_backup, &backup, &backup_method, &native, &original_flags](const auto &it) {
-                std::tie(reflected_backup, backup, backup_method, native, original_flags) = it.second;
-                return reflected_backup != nullptr;
+            record.target,
+            [&record](const auto &it) {
+                std::tie(record.reflected_backup, record.backup, record.backup_method, record.native,
+                         record.original_flags) = it.second;
+                return record.reflected_backup != nullptr;
             })) {
         LOGE("Unable to unhook a method that is not hooked");
         return false;
     }
     // FIXME: not atomic, but should be fine
-    hooked_methods_.erase(backup);
-    backuped_proxy_methods_.erase(backup);
-    hooked_classes_.erase_if(target->GetDeclaringClass()->GetClassDef(), [&target](auto &it) {
-        it.second.erase(target);
-        return it.second.empty();
-    });
+    hooked_methods_.erase(record.backup);
+    backuped_proxy_methods_.erase(record.backup);
+    hooked_classes_.erase_if(record.target->GetDeclaringClass()->GetClassDef(),
+                             [&record](auto &it) {
+                                 it.second.erase(record.target);
+                                 return it.second.empty();
+                             });
     // backup_method 是 hook 时记录的 jmethodID。这里不能再 FromReflectedMethod(reflected_backup)：
     // DoHook 之后 backup 的 declaring_class 是目标类，debuggable 运行时的索引型 jmethodID
     // 会按目标类的方法表给它算下标，越界读到垃圾值甚至 SIGSEGV
-    env->DeleteGlobalRef(reflected_backup);
-    if (DoUnHook(target, backup, native, original_flags)) {
-        std::apply(
-            [backup_method, target_method_id = env->FromReflectedMethod(target_method)](auto... v) {
-                ((*v == backup_method && (LOGD("Propagate internal used method because of unhook"),
-                                          *v = target_method_id)) ||
-                 ...);
-            },
-            kInternalMethods);
-        return true;
+    env->DeleteGlobalRef(record.reflected_backup);
+    std::apply(
+        [record, target_method_id = env->FromReflectedMethod(target_method)](auto... v) {
+            ((*v == record.backup_method && (LOGD("Propagate internal used method because of unhook"),
+                                             *v = target_method_id)) ||
+             ...);
+        },
+        kInternalMethods);
+    return true;
+}
+
+}  // namespace
+
+// 公开 API：取消 hook，将目标方法从备份方法恢复，同时清理所有相关的记录
+[[maybe_unused]] bool UnHook(JNIEnv *env, jobject target_method) {
+    HookRecord record;
+    if (!ForgetHooked(env, target_method, record)) return false;
+    return DoUnHook(record.target, record.backup, record.native, record.original_flags);
+}
+
+// 公开 API：取消 native hook 的前一半。只把记录抹掉，方法本身仍然绑在 native_fn 上：此时没有
+// 回调了，所以经它进来的调用只是跑一遍原方法。必须等 RestoreNativeHook() 才真正还原。
+//
+// 为什么不直接还原：经 generic JNI 跳板进入的线程，读到入口点时还在 runnable 状态，切到
+// native 状态之后才读 ArtMethod::data。切换点是可以被挂起的：一次挂起全部线程的 unhook 恰好
+// 把线程停在那里，还原方法，线程醒来后继续进入一个已经不 native 的方法——它跳到 data 里的
+// 打包 code item 偏移，它压进的 JNI 帧属于一个非 native 方法，下一次走栈（GC、CheckJNI）
+// 就 CHECK(IsNative()) 失败。所以调用方先数着还有多少调用在跳板里，等数到 0 再还原。
+[[maybe_unused]] bool UnhookDeferred(JNIEnv *env, jobject target_method) {
+    HookRecord record;
+    return ForgetHooked(env, target_method, record);
+}
+
+// 公开 API：取消 native hook 的后一半。挂起全部线程，此时若 `safe` 返回 true（调用方用它确认
+// 没有线程还在跳板里），把备份整个拷回去并还原 access flags。`safe` 返回 false 时什么都不做。
+[[maybe_unused]] bool RestoreNativeHook(JNIEnv *env, jobject target_method, void *backup,
+                                        uint32_t original_flags, const std::function<bool()> &safe) {
+    if (!target_method || !JNI_IsInstanceOf(env, target_method, executable) || !backup) {
+        LOGE("target method is not an executable or the backup is missing");
+        return false;
     }
-    return false;
+    auto *target = ArtMethod::FromReflectedMethod(env, target_method);
+    ScopedGCCriticalSection section(art::Thread::Current(), art::gc::kGcCauseDebugger,
+                                    art::gc::kCollectorTypeDebugger);
+    ScopedSuspendAll suspend("LSPlant Hook", false);
+    if (safe && !safe()) return false;
+    LOGV("Unhooking, native: target = %p, backup = %p, flags 0x%x", target, backup, original_flags);
+    target->CopyFrom(reinterpret_cast<art::ArtMethod *>(backup));
+    target->SetAccessFlags(original_flags);
+    return true;
 }
 
 // 公开 API：不生成任何 dex 的 hook。目标方法原地变成 ART 原生方法并绑定到 native_fn，
@@ -827,7 +874,9 @@ using ::lsplant::IsHooked;
 //   jint f(JNIEnv *env, jclass clazz, jint a, jint b)   // static (II)I
 // 返回备份方法（原方法的拷贝）的 ArtMethod 指针：把它当 jmethodID 用
 // CallNonvirtual*MethodA / CallStatic*MethodA 即可调用原方法。失败返回 nullptr。
-[[maybe_unused]] void *HookNative(JNIEnv *env, jobject target_method, void *native_fn) {
+[[maybe_unused]] void *HookNative(JNIEnv *env, jobject target_method, void *native_fn,
+                                  uint32_t *original_flags_out,
+                                  const std::function<void(void *backup)> &before_bind) {
     if (!target_method || !JNI_IsInstanceOf(env, target_method, executable)) {
         LOGE("target method is not an executable");
         return nullptr;
@@ -860,7 +909,7 @@ using ::lsplant::IsHooked;
     // 备份在 unhook 之后也故意保留：unhook 之前经它进入原方法的线程可能还在执行
     auto backup = target->Clone();
     auto *backup_method = backup.release();
-    const auto original_flags = target->GetAccessFlags();
+    uint32_t original_flags = target->GetAccessFlags();
 
     {
         ScopedGCCriticalSection section(art::Thread::Current(), art::gc::kGcCauseDebugger,
@@ -869,6 +918,9 @@ using ::lsplant::IsHooked;
         LOGV("Native hooking: target = %s(%p)", target->PrettyMethod().c_str(), target);
         target->SetNonIntrinsic();
         target->BackupTo(backup_method);
+        // Calls can come in the moment the entry point changes: the caller gets the backup
+        // first, so that it has it by the time any call can reach it.
+        if (before_bind) before_bind(backup_method);
         target->SetNativeBinding(native_fn, ArtMethod::generic_jni_stub_);
     }
     LOGV("Done native hook: target(%p:0x%x) -> %p; backup(%p:0x%x) -> %p;", target,
@@ -880,6 +932,7 @@ using ::lsplant::IsHooked;
     RecordHooked(target, target->GetDeclaringClass()->GetClassDef(), marker, backup_method,
                  reinterpret_cast<jmethodID>(backup_method), true, original_flags);
     RecordJitMovement(target, backup_method);
+    if (original_flags_out) *original_flags_out = original_flags;
     return backup_method;
 }
 

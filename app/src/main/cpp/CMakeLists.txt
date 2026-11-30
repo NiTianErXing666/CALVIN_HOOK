@@ -47,6 +47,8 @@ add_library(${CMAKE_PROJECT_NAME} SHARED
     selftest_java_hook_values.cpp
     selftest_java_hook_control.cpp
     selftest_java_hook_detection.cpp
+    selftest_java_hook_receiver.cpp
+    selftest_java_hook_native.cpp
 )
 set_target_properties(${CMAKE_PROJECT_NAME} PROPERTIES
     CXX_SCAN_FOR_MODULES ON

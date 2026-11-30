@@ -40,14 +40,16 @@ void Unhook::unhook() const {
         LOGE("unhook() called from a thread that is not attached to the VM");
         return;
     }
-    detail::Remove(env, state_, callback_);
+    detail::Remove(env, state_, callback_, receiver_);
 }
 
 bool Unhook::isHooked() const {
     if (!state_ || !state_->active) return false;
     const auto callbacks = std::atomic_load(&state_->callbacks);
-    return callbacks &&
-           std::find(callbacks->begin(), callbacks->end(), callback_) != callbacks->end();
+    if (!callbacks) return false;
+    return std::any_of(callbacks->begin(), callbacks->end(), [&](const detail::Callback &entry) {
+        return detail::SameCallback(entry, callback_, receiver_);
+    });
 }
 
 namespace {
@@ -141,7 +143,7 @@ bool InitOnce(JNIEnv *env, const HookBridge::Options &options) {
     if (env->GetJavaVM(&vm) != JNI_OK) return false;
     detail::SetJavaVM(vm);
     detail::SetOptions(options);
-    if (!InitLsplant(env)) {
+    if (!InitLsplant(env) || !detail::InstallEntryGuard()) {
         LOGE("LSPlant initialization failed, Java hooks are disabled");
         return false;
     }
@@ -222,6 +224,35 @@ Unhook HookBridge::hook(JNIEnv *env, jclass clazz, const char *name, const char 
     return hook(env, clazz, method, callback);
 }
 
+Unhook HookBridge::hookInstance(JNIEnv *env, jobject instance, jmethodID method, MethodHook *callback) {
+    if (!EnsureInit(env) || !instance || !method) return {};
+    const Local class_of{env, env->GetObjectClass(instance)};
+    if (!class_of.ref) {
+        env->ExceptionClear();
+        return {};
+    }
+    const Local reflected{env, Reflected(env, static_cast<jclass>(class_of.ref), method)};
+    if (!reflected.ref) LOGE("cannot reflect jmethodID %p", method);
+    return reflected.ref ? detail::Install(env, reflected.ref, callback, instance) : Unhook{};
+}
+
+Unhook HookBridge::hookInstance(JNIEnv *env, jobject instance, const char *name, const char *signature,
+                                MethodHook *callback) {
+    if (!EnsureInit(env) || !instance || !name || !signature) return {};
+    const Local class_of{env, env->GetObjectClass(instance)};
+    if (!class_of.ref) {
+        env->ExceptionClear();
+        return {};
+    }
+    // GetMethodID() on the instance's class lands on the override that would run.
+    const jmethodID method = env->GetMethodID(static_cast<jclass>(class_of.ref), name, signature);
+    if (env->ExceptionCheck() || !method) {
+        env->ExceptionClear();
+        return {};
+    }
+    return hookInstance(env, instance, method, callback);
+}
+
 std::vector<Unhook> HookBridge::hookAllMethods(JNIEnv *env, jclass clazz, const char *name,
                                                MethodHook *callback) {
     std::vector<Unhook> result;
@@ -298,7 +329,9 @@ bool HookBridge::isHooked(JNIEnv *env, jclass clazz, jmethodID method) {
 }
 
 bool HookBridge::deoptimize(JNIEnv *env, jobject method) {
-    return env && method && g_initialized && lsplant::Deoptimize(env, method);
+    if (!env || !method || !g_initialized) return false;
+    std::lock_guard lock(detail::LsplantMutex());
+    return lsplant::Deoptimize(env, method);
 }
 
 bool HookBridge::deoptimize(JNIEnv *env, jclass clazz, jmethodID method) {

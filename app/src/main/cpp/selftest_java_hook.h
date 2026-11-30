@@ -137,5 +137,8 @@ inline std::string Modifiers(JNIEnv *env, const Target &t, const char *name) {
 void RunValues(Report &r, JNIEnv *env, const Target &t);
 void RunControl(Report &r, JNIEnv *env, const Target &t);
 void RunDetection(Report &r, JNIEnv *env, const Target &t);
+void RunReceiver(Report &r, JNIEnv *env, const Target &t);
+void RunNative(Report &r, JNIEnv *env, const Target &t);
+void RunStress(Report &r, JNIEnv *env, const Target &t);
 
 }  // namespace selftest

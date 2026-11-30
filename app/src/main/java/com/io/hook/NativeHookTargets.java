@@ -16,6 +16,22 @@ public final class NativeHookTargets {
         return x * 2;
     }
 
+    // Depends on the receiver, unlike instanceValue(): this is what the receiver tests look at.
+    public int tagValue(int x) {
+        return tag * 100 + x;
+    }
+
+    // Native to begin with (implemented in native-lib.cpp): hooking it has to keep this
+    // original reachable and leave its native flag alone.
+    public static native int nativeSum(int a, int b);
+
+    // The stack as seen from inside that native original, as "class.method:line;...".
+    public static String nativeTraceInside() {
+        return dump(nativeTrace());
+    }
+
+    private static native StackTraceElement[] nativeTrace();
+
     // Fifteen parameters: more integer and float arguments than there are registers.
     public static long mixed(int a, long b, String c, double d, float f, boolean z, byte y, char ch,
                              short s, int i10, double d11, float f12, Object o13, long j14, int i15) {

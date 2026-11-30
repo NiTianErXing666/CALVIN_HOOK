@@ -39,13 +39,17 @@ jmethodID Method(JNIEnv *env, const char *class_name, const char *name, const ch
 
 // ---------------------------------------------------------------------------------------------
 // Modifier.isNative(): the native flag is part of the runtime's access flags, so it would
-// show on every hooked method. Report the method without it.
+// show on every hooked method. Report the method without it, except for the ones that were
+// native to begin with: for them the flag is the truth.
 // ---------------------------------------------------------------------------------------------
 class GetModifiersHook final : public MethodHook {
 public:
     void after(Param &param) override {
         void *method = lsplant::GetArtMethod(param.env, param.thisObject);
-        if (method && IsActiveHook(method)) {
+        // Not just the active hooks: a method whose hook was just removed keeps the flag
+        // for a moment, until the calls inside the JNI trampoline have left.
+        const State *state = method ? FindEverHooked(method) : nullptr;
+        if (state && !state->was_native) {
             param.setResult(param.resultInt() & ~kModifierNative);
         }
     }
@@ -100,22 +104,34 @@ jobjectArray CleanTrace(JNIEnv *env, jobjectArray trace) {
             const Frame frame = ReadFrame(env, element);
             State *state = FindStateByKey(frame.class_name + "#" + frame.method_name);
             if (state) {
-                changed = true;
                 bool original_above = false;
+                bool native_twin_above = false;
                 if (i > 0) {
                     const Local above{env, env->GetObjectArrayElement(trace, i - 1)};
-                    if (above.ref && Line(env, above.ref) != kNativeFrame) {
-                        const Frame original = ReadFrame(env, above.ref);
-                        original_above = original.class_name == frame.class_name &&
-                                         original.method_name == frame.method_name;
+                    if (above.ref) {
+                        const Frame twin = ReadFrame(env, above.ref);
+                        const bool same_method = twin.class_name == frame.class_name &&
+                                                 twin.method_name == frame.method_name;
+                        const jint line = Line(env, above.ref);
+                        original_above = same_method && line != kNativeFrame;
+                        native_twin_above = same_method && line == kNativeFrame;
                     }
                 }
                 // The original is running right above: its own frame carries the real line
-                // number, so ours is just a duplicate.
-                if (original_above) {
+                // number, so ours is just a duplicate. A method that was native to begin
+                // with shows the original as a native frame of the same name instead.
+                if (original_above || (state->was_native && native_twin_above)) {
+                    changed = true;
                     env->DeleteLocalRef(element);
                     continue;
                 }
+                // A native method seen from inside a callback looks exactly as it would
+                // without the hook: nothing to rewrite.
+                if (state->was_native) {
+                    kept.push_back(element);
+                    continue;
+                }
+                changed = true;
                 // The trace was taken inside a callback: keep the method, as ordinary code.
                 const Local class_name{env, env->NewStringUTF(frame.class_name.c_str())};
                 const Local method_name{env, env->NewStringUTF(frame.method_name.c_str())};
