@@ -10,20 +10,9 @@
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="JS Script:"
+        android:text="Self-test"
+        android:textAppearance="?attr/textAppearanceHeadline6"
         android:textStyle="bold" />
-
-    <EditText
-        android:id="@+id/et_script"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:gravity="top|start"
-        android:inputType="textMultiLine"
-        android:typeface="monospace"
-        android:textSize="12sp"
-        android:background="@android:drawable/edit_text"
-        android:scrollbars="vertical" />
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -32,42 +21,44 @@
         android:orientation="horizontal">
 
         <Button
-            android:id="@+id/btn_run_script"
+            android:id="@+id/btn_run_all"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Run Script" />
+            android:text="Run all" />
 
         <Button
-            android:id="@+id/btn_test_open"
+            android:id="@+id/btn_run_inline"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
             android:layout_marginStart="8dp"
-            android:text="Test Open" />
-    </LinearLayout>
+            android:layout_weight="1"
+            android:text="Inline hook" />
 
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:text="Output:"
-        android:textStyle="bold" />
+        <Button
+            android:id="@+id/btn_run_java"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:text="Java hook" />
+    </LinearLayout>
 
     <ScrollView
         android:id="@+id/scroll_output"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1"
-        android:layout_marginTop="4dp">
+        android:layout_marginTop="8dp"
+        android:layout_weight="1">
 
         <TextView
             android:id="@+id/tv_output"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:typeface="monospace"
+            android:text=""
+            android:textIsSelectable="true"
             android:textSize="12sp"
-            android:text="" />
+            android:typeface="monospace" />
     </ScrollView>
 
 </LinearLayout>

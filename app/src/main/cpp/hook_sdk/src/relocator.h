@@ -1,23 +1,28 @@
 #pragma once
 
 #include <cstdint>
-#include "assembler.h"
+#include <vector>
 
 namespace arm64 {
 
-struct RelocateResult {
-    CodeBuffer buffer;
-    uint32_t bytes_consumed;  // how many bytes of original code were consumed
-    bool valid;
+struct RelocatedCode {
+    std::vector<uint8_t> code;  // ready to be copied to `dst`
+    bool valid = false;         // false when an instruction cannot be relocated
 };
 
-// Relocate ARM64 instructions from src to a new location.
-//   src_addr:     runtime address of the original instructions
-//   min_bytes:    minimum number of bytes to consume (must be multiple of 4)
-//   dst_addr:     runtime address where relocated code will be placed (0 if unknown)
+// Relocate `count` instructions from `src` so they behave identically when
+// executed at `dst`, then append a branch to `return_addr` and the literals the
+// relocated code needs.
 //
-// Returns the relocated code buffer and how many bytes were consumed.
-// The buffer ends with a branch back to src_addr + bytes_consumed.
-RelocateResult RelocateInstructions(uintptr_t src_addr, uint32_t min_bytes, uintptr_t dst_addr);
+// Every branch the relocated code takes is a direct B whenever the target is in
+// reach, so nothing clobbers a register and nothing lands on a BTI-guarded page
+// through an indirect branch. Only X17 is used as scratch, which is dead at
+// function entry (where relocated code runs).
+RelocatedCode RelocateInstructions(uintptr_t src, uint32_t count, uintptr_t dst,
+                                   uint64_t return_addr);
+
+// LDR X17, =target ; BR X17 ; .quad target — an absolute jump for memory the
+// engine owns (never written over hooked code).
+std::vector<uint8_t> BuildAbsoluteJump(uint64_t target);
 
 }  // namespace arm64

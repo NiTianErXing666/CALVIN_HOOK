@@ -1,0 +1,13 @@
+# Export surface of libhook.so. JNI_OnLoad registers the Java-side methods at
+# runtime, so no Java_* symbol needs to be visible.
+{
+  global:
+    JNI_OnLoad;
+    HookInstall;
+    HookUninstall;
+    HookIsHooked;
+    HookResolveSymbol;
+    HookStrError;
+  local:
+    *;
+};

@@ -750,7 +750,10 @@ using ::lsplant::IsHooked;
             },
             kInternalMethods);
         jobject global_backup = JNI_NewGlobalRef(env, reflected_backup);
-        RecordHooked(target, target->GetDeclaringClass()->GetClassDef(), global_backup, backup);
+        // backup_method 此时（DoHook 之后）作为 jmethodID 仍然有效：它是在 BackupTo 改掉
+        // backup 的 declaring_class 之前取到的，UnHook 只能复用它，不能重新编码
+        RecordHooked(target, target->GetDeclaringClass()->GetClassDef(), global_backup, backup,
+                     backup_method);
         if (!is_proxy) [[likely]] {
             RecordJitMovement(target, backup);
         } else {
@@ -775,8 +778,9 @@ using ::lsplant::IsHooked;
     auto *target = ArtMethod::FromReflectedMethod(env, target_method);
     jobject reflected_backup = nullptr;
     art::ArtMethod *backup = nullptr;
-    if (!hooked_methods_.erase_if(target, [&reflected_backup, &backup](const auto &it) {
-            std::tie(reflected_backup, backup) = it.second;
+    jmethodID backup_method = nullptr;
+    if (!hooked_methods_.erase_if(target, [&reflected_backup, &backup, &backup_method](const auto &it) {
+            std::tie(reflected_backup, backup, backup_method) = it.second;
             return reflected_backup != nullptr;
         })) {
         LOGE("Unable to unhook a method that is not hooked");
@@ -789,7 +793,9 @@ using ::lsplant::IsHooked;
         it.second.erase(target);
         return it.second.empty();
     });
-    auto *backup_method = env->FromReflectedMethod(reflected_backup);
+    // backup_method 是 hook 时记录的 jmethodID。这里不能再 FromReflectedMethod(reflected_backup)：
+    // DoHook 之后 backup 的 declaring_class 是目标类，debuggable 运行时的索引型 jmethodID
+    // 会按目标类的方法表给它算下标，越界读到垃圾值甚至 SIGSEGV
     env->DeleteGlobalRef(reflected_backup);
     if (DoUnHook(target, backup)) {
         std::apply(

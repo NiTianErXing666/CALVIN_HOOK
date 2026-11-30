@@ -1,19 +1,17 @@
 #pragma once
 
-#include <string_view>
 #include <cstdint>
+#include <string_view>
 
-// Initialize the ELF symbol resolver by loading libart.so's symbol tables.
-// Must be called once before using ArtSymbolResolver / ArtSymbolPrefixResolver.
-// Returns true on success.
+// Locate libart.so in this process. Cheap: symbol tables are read from the
+// file lazily, on the first lookup dlsym() cannot answer.
+// Returns false if libart.so is not loaded.
 bool InitElfSymbolResolver();
 
-// Resolve an exact symbol name from libart.so.
-// First tries dlsym (for .dynsym exports), then falls back to ELF .symtab parsing.
-// Returns the symbol address or nullptr if not found.
+// Resolve a libart.so symbol: exact name, then the name plus a compiler-added
+// `.__uniq.` tag, then the same class::method under a different signature.
+// Returns nullptr if nothing matches.
 void *ArtSymbolResolver(std::string_view symbol_name);
 
-// Resolve the first symbol whose name starts with the given prefix.
-// Searches both .dynsym and .symtab.
-// Returns the symbol address or nullptr if not found.
+// First libart.so symbol whose name starts with `symbol_prefix`.
 void *ArtSymbolPrefixResolver(std::string_view symbol_prefix);

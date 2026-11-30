@@ -1,407 +1,836 @@
 #include <jni.h>
-#include <string>
-#include <dlfcn.h>
-#include <unistd.h>
-#include <fcntl.h>
-#include "hook_sdk.h"
-#include "elf_symbol_resolver.h"
-#include "lsplant.hpp"
-#include "js_engine.h"
-#include "js_socket_server.h"
+
 #include <android/log.h>
+#include <dlfcn.h>
+#include <sys/mman.h>
+#include <unistd.h>
+
+#include <atomic>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include "elf_symbol_resolver.h"
+#include "hook_sdk.h"
+#include "lsplant.hpp"
 
 #define LOG_TAG "HookDemo"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
-#define LOGW(...) __android_log_print(ANDROID_LOG_WARN, LOG_TAG, __VA_ARGS__)
 
-// ============================================================
-// LSPlant initialization state
-// ============================================================
-static bool g_lsplant_initialized = false;
+namespace {
 
-// ============================================================
-// Anti-detection: randomized name pool for generated classes
-// Avoids the default "LSPHooker_" pattern that detectors scan for.
-// These look like proguard-renamed class names.
-// ============================================================
-static const char* kGenClassName = "a";
-static const char* kGenFieldName = "b";
-static const char* kGenSourceName = "";
-
-// ============================================================
-// Test 1: Simple function hook (existing)
-// ============================================================
-
-static int secret_value = 42;
-
-__attribute__((noinline))
-int get_secret_value() {
-    return secret_value;
-}
-
-int (*orig_get_secret_value)() = nullptr;
-
-int fake_get_secret_value() {
-    int original = orig_get_secret_value();
-    LOGI("fake_get_secret_value() called! original=%d", original);
-    return original + 1000;
-}
-
-// ============================================================
-// Test 2: 16-parameter function hook (existing)
-// ============================================================
-
-__attribute__((noinline))
-int sum16_params(int a1,  int a2,  int a3,  int a4,
-                 int a5,  int a6,  int a7,  int a8,
-                 int a9,  int a10, int a11, int a12,
-                 int a13, int a14, int a15, int a16) {
-    return a1*1  + a2*2  + a3*3  + a4*4
-         + a5*5  + a6*6  + a7*7  + a8*8
-         + a9*9  + a10*10 + a11*11 + a12*12
-         + a13*13 + a14*14 + a15*15 + a16*16;
-}
-
-typedef int (*sum16_fn)(int, int, int, int, int, int, int, int,
-                        int, int, int, int, int, int, int, int);
-
-sum16_fn orig_sum16 = nullptr;
-
-int fake_sum16(int a1,  int a2,  int a3,  int a4,
-               int a5,  int a6,  int a7,  int a8,
-               int a9,  int a10, int a11, int a12,
-               int a13, int a14, int a15, int a16) {
-    int original = orig_sum16(a1, a2, a3, a4, a5, a6, a7, a8,
-                              a9, a10, a11, a12, a13, a14, a15, a16);
-    LOGI("fake_sum16() original=%d  args=(%d,%d,%d,%d,%d,%d,%d,%d,"
-         "%d,%d,%d,%d,%d,%d,%d,%d)",
-         original,
-         a1, a2, a3, a4, a5, a6, a7, a8,
-         a9, a10, a11, a12, a13, a14, a15, a16);
-    return original + 99999;
-}
-
-static int expected_sum16() {
-    return 1*1  + 2*2  + 3*3  + 4*4
-         + 5*5  + 6*6  + 7*7  + 8*8
-         + 9*9  + 10*10 + 11*11 + 12*12
-         + 13*13 + 14*14 + 15*15 + 16*16;
-}
+std::atomic<bool> g_lsplant_initialized{false};
 
 // ============================================================
 // HookBridge native methods (registered via RegisterNatives)
 // ============================================================
 
-static jobject nativeHook(JNIEnv *env, jclass, jobject entry, jobject original, jobject callback) {
-    if (!g_lsplant_initialized) {
+jobject NativeHook(JNIEnv *env, jclass, jobject entry, jobject original, jobject callback) {
+    if (!g_lsplant_initialized.load()) {
         LOGE("HookBridge.nHook: LSPlant not initialized");
         return nullptr;
     }
     return lsplant::Hook(env, original, entry, callback);
 }
 
-static jboolean nativeUnhook(JNIEnv *env, jclass, jobject target) {
-    if (!g_lsplant_initialized) return JNI_FALSE;
+jboolean NativeUnhook(JNIEnv *env, jclass, jobject target) {
+    if (!g_lsplant_initialized.load()) return JNI_FALSE;
     return lsplant::UnHook(env, target) ? JNI_TRUE : JNI_FALSE;
 }
 
-static jboolean nativeDeoptimize(JNIEnv *env, jclass, jobject method) {
-    if (!g_lsplant_initialized) return JNI_FALSE;
+jboolean NativeDeoptimize(JNIEnv *env, jclass, jobject method) {
+    if (!g_lsplant_initialized.load()) return JNI_FALSE;
     return lsplant::Deoptimize(env, method) ? JNI_TRUE : JNI_FALSE;
 }
 
-static jboolean nativeIsHooked(JNIEnv *env, jclass, jobject method) {
-    if (!g_lsplant_initialized) return JNI_FALSE;
+jboolean NativeIsHooked(JNIEnv *env, jclass, jobject method) {
+    if (!g_lsplant_initialized.load()) return JNI_FALSE;
     return lsplant::IsHooked(env, method) ? JNI_TRUE : JNI_FALSE;
 }
 
-static jboolean nativeIsInitialized(JNIEnv *, jclass) {
-    return g_lsplant_initialized ? JNI_TRUE : JNI_FALSE;
+jboolean NativeIsInitialized(JNIEnv *, jclass) {
+    return g_lsplant_initialized.load() ? JNI_TRUE : JNI_FALSE;
 }
 
 // ============================================================
-// Cached JNI references for send callback (initialized in JNI_OnLoad)
-// ============================================================
-static jclass g_scriptEngineClass = nullptr;
-static jmethodID g_onNativeMessageMethod = nullptr;
-
-// ============================================================
-// ScriptEngine native methods (JS Engine bridge)
+// Inline hook self-test
+//
+// Each case hooks a function, checks the replacement, checks the original
+// behaviour through the trampoline, unhooks and checks that the original
+// behaviour is back.
 // ============================================================
 
-static jstring nativeLoadScript(JNIEnv *env, jclass, jstring jsource) {
-    if (!jsource) {
-        return env->NewStringUTF("Error: null source");
+struct TestReport {
+    int total = 0;
+    int passed = 0;
+    std::string text;
+
+    void Check(const std::string &name, bool ok, const std::string &detail = {}) {
+        total++;
+        if (ok) passed++;
+        text += ok ? "PASS  " : "FAIL  ";
+        text += name;
+        if (!detail.empty()) text += "  [" + detail + "]";
+        text += "\n";
+        LOGI("%s %s %s", ok ? "PASS" : "FAIL", name.c_str(), detail.c_str());
     }
-    const char *source = env->GetStringUTFChars(jsource, nullptr);
-    std::string result = JSEngine::LoadScript(source);
-    env->ReleaseStringUTFChars(jsource, source);
-    return env->NewStringUTF(result.c_str());
+};
+
+// --- Plain compiled functions -------------------------------------------------
+
+volatile int g_secret_value = 42;
+
+__attribute__((noinline)) int TargetSecretValue() { return g_secret_value; }
+
+int (*g_orig_secret_value)() = nullptr;
+int HookSecretValue() { return g_orig_secret_value() + 1000; }
+
+__attribute__((noinline)) int TargetSum16(int a1, int a2, int a3, int a4, int a5, int a6, int a7,
+                                          int a8, int a9, int a10, int a11, int a12, int a13,
+                                          int a14, int a15, int a16) {
+    return a1 * 1 + a2 * 2 + a3 * 3 + a4 * 4 + a5 * 5 + a6 * 6 + a7 * 7 + a8 * 8 + a9 * 9 +
+           a10 * 10 + a11 * 11 + a12 * 12 + a13 * 13 + a14 * 14 + a15 * 15 + a16 * 16;
+}
+
+using Sum16Fn = int (*)(int, int, int, int, int, int, int, int, int, int, int, int, int, int, int,
+                        int);
+Sum16Fn g_orig_sum16 = nullptr;
+int HookSum16(int a1, int a2, int a3, int a4, int a5, int a6, int a7, int a8, int a9, int a10,
+              int a11, int a12, int a13, int a14, int a15, int a16) {
+    return g_orig_sum16(a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16) +
+           99999;
+}
+
+int ExpectedSum16() {
+    return 1 * 1 + 2 * 2 + 3 * 3 + 4 * 4 + 5 * 5 + 6 * 6 + 7 * 7 + 8 * 8 + 9 * 9 + 10 * 10 +
+           11 * 11 + 12 * 12 + 13 * 13 + 14 * 14 + 15 * 15 + 16 * 16;
+}
+
+// Floating-point arguments live in v0-v7: they must survive the trampoline untouched.
+__attribute__((noinline)) double TargetMix(double a, float b, int c, double d) {
+    return a * 2 + b + c + d * 3;
+}
+
+double (*g_orig_mix)(double, float, int, double) = nullptr;
+double HookMix(double a, float b, int c, double d) { return g_orig_mix(a, b, c, d) + 0.5; }
+
+// A 16-byte struct comes back in x0/x1.
+struct Pair {
+    long a;
+    long b;
+};
+
+__attribute__((noinline)) Pair TargetPair(long a, long b) { return Pair{a + b, a - b}; }
+
+// --- Functions whose first instruction needs relocation ------------------------
+
+extern "C" {
+// Data that the probes below read through PC-relative addressing.
+__attribute__((aligned(4096))) int probe_data = 77;
+
+__attribute__((noinline)) int probe_helper(int v) { return v * 3 + 1; }
+
+// Entry is ADRP + :lo12: LDR, the pattern compiled code uses for globals.
+// (An ADRP + ADD pair would be relaxed by the assembler into NOP + ADR.)
+__attribute__((naked)) int probe_adrp(int v) {
+    __asm__ volatile("adrp x8, probe_data\n"
+                     "ldr  w0, [x8, :lo12:probe_data]\n"
+                     "ret\n");
+}
+
+// Entry is LDR (literal), one per operand width. The literals are constants:
+// an absolute symbol address in .text would need a text relocation.
+__attribute__((naked)) long probe_ldr_x(int v) {
+    __asm__ volatile("ldr x0, 1f\n"
+                     "ret\n"
+                     ".balign 8\n"
+                     "1: .quad 0x1122334455667788\n");
+}
+
+__attribute__((naked)) int probe_ldr_w(int v) {
+    __asm__ volatile("ldr w0, 1f\n"
+                     "ret\n"
+                     ".balign 8\n"
+                     "1: .word 0x12345678\n"
+                     ".word 0\n");
+}
+
+__attribute__((naked)) long probe_ldrsw(int v) {
+    __asm__ volatile("ldrsw x0, 1f\n"
+                     "ret\n"
+                     ".balign 8\n"
+                     "1: .word -12345\n"
+                     ".word 0\n");
+}
+
+__attribute__((naked)) double probe_ldr_d(int v) {
+    __asm__ volatile("ldr d0, 1f\n"
+                     "ret\n"
+                     ".balign 8\n"
+                     "1: .quad 0x4024000000000000\n");  // 10.0
+}
+
+__attribute__((naked)) float probe_ldr_s(int v) {
+    __asm__ volatile("ldr s0, 1f\n"
+                     "ret\n"
+                     ".balign 8\n"
+                     "1: .word 0x40a00000\n"  // 5.0f
+                     ".word 0\n");
+}
+
+__attribute__((naked)) int probe_prfm(int v) {
+    __asm__ volatile("prfm pldl1keep, 1f\n"
+                     "mov w0, #7\n"
+                     "ret\n"
+                     ".balign 8\n"
+                     "1: .quad 0\n");
+}
+
+// Entry is a compare-and-branch: both outcomes must stay correct.
+__attribute__((naked)) int probe_cbz(int v) {
+    __asm__ volatile("cbz w0, 1f\n"
+                     "mov w0, #2\n"
+                     "ret\n"
+                     "1: mov w0, #1\n"
+                     "ret\n");
+}
+
+__attribute__((naked)) int probe_cbnz(int v) {
+    __asm__ volatile("cbnz w0, 1f\n"
+                     "mov w0, #2\n"
+                     "ret\n"
+                     "1: mov w0, #1\n"
+                     "ret\n");
+}
+
+__attribute__((naked)) int probe_tbz(int v) {
+    __asm__ volatile("tbz w0, #0, 1f\n"
+                     "mov w0, #2\n"
+                     "ret\n"
+                     "1: mov w0, #1\n"
+                     "ret\n");
+}
+
+// B.cond as the entry; `b.al` is deterministic whatever the incoming flags are.
+__attribute__((naked)) int probe_bcond(int v) {
+    __asm__ volatile("b.al 1f\n"
+                     "mov w0, #2\n"
+                     "ret\n"
+                     "1: mov w0, #1\n"
+                     "ret\n");
+}
+
+// Entry is BL. Such a function can never return through LR (the BL overwrites
+// it before anything could save it), so this probe takes its return address
+// from the stack: the caller pushes x30, the callee pops it. That makes the
+// relocation observable: if LR were not set to the instruction after the BL,
+// the callee would not come back to the pop.
+__attribute__((naked)) int probe_bl(int v) {
+    __asm__ volatile("bl probe_helper\n"
+                     "ldr x30, [sp], #16\n"
+                     "ret\n");
+}
+
+int (*g_orig_probe_bl)(int) = nullptr;
+
+// Calls probe_bl through its entry point, under the convention above.
+__attribute__((naked)) int CallProbeBl(int v) {
+    __asm__ volatile("stp x30, xzr, [sp, #-16]!\n"
+                     "b probe_bl\n");
+}
+
+// Calls the trampoline directly; the callee pops the slot and returns to our caller.
+__attribute__((naked)) int CallProbeBlOrig(int v) {
+    __asm__ volatile("stp x30, xzr, [sp, #-16]!\n"
+                     "adrp x16, g_orig_probe_bl\n"
+                     "ldr  x16, [x16, :lo12:g_orig_probe_bl]\n"
+                     "br   x16\n");
+}
+
+// Replacement for probe_bl: same convention, result + 1000. The slot pushed
+// here carries the address of the ADD so the trampoline comes back to it.
+__attribute__((naked)) int Hook_probe_bl(int v) {
+    __asm__ volatile("adr  x9, 1f\n"
+                     "stp  x9, xzr, [sp, #-16]!\n"
+                     "adrp x16, g_orig_probe_bl\n"
+                     "ldr  x16, [x16, :lo12:g_orig_probe_bl]\n"
+                     "blr  x16\n"
+                     "1: add w0, w0, #1000\n"
+                     "ldr  x30, [sp], #16\n"
+                     "ret\n");
+}
+
+// Entry is B: a tail call.
+__attribute__((naked)) int probe_b(int v) {
+    __asm__ volatile("b probe_helper\n");
+}
+}  // extern "C"
+
+typedef int32_t v4si __attribute__((vector_size(16)));
+
+__attribute__((naked)) v4si probe_ldr_q(int v) {
+    __asm__ volatile("ldr q0, 1f\n"
+                     "ret\n"
+                     ".balign 16\n"
+                     "1: .word 1, 2, 3, 4\n");
+}
+
+// --- Replacements --------------------------------------------------------------
+
+#define DEFINE_INT_HOOK(name, delta)                                                   \
+    int (*g_orig_##name)(int) = nullptr;                                               \
+    int Hook_##name(int v) { return g_orig_##name(v) + (delta); }
+DEFINE_INT_HOOK(probe_adrp, 100)
+DEFINE_INT_HOOK(probe_ldr_w, 1)
+DEFINE_INT_HOOK(probe_prfm, 100)
+DEFINE_INT_HOOK(probe_cbz, 100)
+DEFINE_INT_HOOK(probe_cbnz, 100)
+DEFINE_INT_HOOK(probe_tbz, 100)
+DEFINE_INT_HOOK(probe_bcond, 100)
+DEFINE_INT_HOOK(probe_b, 1000)
+#undef DEFINE_INT_HOOK
+
+long (*g_orig_probe_ldr_x)(int) = nullptr;
+long Hook_probe_ldr_x(int v) { return g_orig_probe_ldr_x(v) + 16; }
+
+long (*g_orig_probe_ldrsw)(int) = nullptr;
+long Hook_probe_ldrsw(int v) { return g_orig_probe_ldrsw(v) + 1; }
+
+double (*g_orig_probe_ldr_d)(int) = nullptr;
+double Hook_probe_ldr_d(int v) { return g_orig_probe_ldr_d(v) + 1.0; }
+
+float (*g_orig_probe_ldr_s)(int) = nullptr;
+float Hook_probe_ldr_s(int v) { return g_orig_probe_ldr_s(v) + 1.0f; }
+
+v4si (*g_orig_probe_ldr_q)(int) = nullptr;
+v4si Hook_probe_ldr_q(int v) { return g_orig_probe_ldr_q(v) + (v4si){1, 1, 1, 1}; }
+
+Pair (*g_orig_pair)(long, long) = nullptr;
+Pair HookPair(long a, long b) {
+    const Pair r = g_orig_pair(a, b);
+    return Pair{r.a * 10, r.b * 10};
+}
+
+// --- Targets for the stress and concurrency cases ------------------------------
+
+volatile int g_stress_value = 10;
+
+__attribute__((noinline)) int TargetStress() { return g_stress_value; }
+int (*g_orig_stress)() = nullptr;
+int HookStress() { return g_orig_stress() + 1; }
+
+int (*g_orig_getpid)() = nullptr;
+int HookGetpid() { return g_orig_getpid() + 100000; }
+
+int (*g_orig_far)() = nullptr;
+int HookFar() { return g_orig_far() + 100; }
+
+// Eight distinct noinline targets; the concurrency case gives each thread its own.
+template <int K>
+__attribute__((noinline)) int TargetTpl() {
+    return K;
+}
+
+int (*g_orig_tpl[8])() = {};
+
+template <int K>
+int HookTpl() {
+    return g_orig_tpl[K - 1]() + 100;
+}
+
+template <int K>
+void HookTplRoundTrip(std::atomic<bool> *ok) {
+    int (*volatile target)() = TargetTpl<K>;
+    if (HookInstall(reinterpret_cast<void *>(TargetTpl<K>), reinterpret_cast<void *>(HookTpl<K>),
+                    reinterpret_cast<void **>(&g_orig_tpl[K - 1])) != HOOK_OK) {
+        ok->store(false);
+        return;
+    }
+    const bool through_hook = target() == K + 100;
+    const int rc = HookUninstall(reinterpret_cast<void *>(TargetTpl<K>));
+    if (!through_hook || rc != HOOK_OK || target() != K) ok->store(false);
+}
+
+template <size_t... Ks>
+void RunConcurrently(std::index_sequence<Ks...>, std::atomic<bool> *ok) {
+    std::thread threads[]{std::thread([ok] { HookTplRoundTrip<Ks + 1>(ok); })...};
+    for (auto &thread : threads) thread.join();
+}
+
+// --- The cases ----------------------------------------------------------------
+
+std::string ToHex(uintptr_t value) {
+    char buffer[32];
+    snprintf(buffer, sizeof(buffer), "0x%lx", static_cast<unsigned long>(value));
+    return buffer;
+}
+
+// Hooks `target`, calls it with `arg` and expects `hooked`, checks the
+// trampoline against `through_trampoline` and the unhooked value against `original`.
+void CheckIntHook(TestReport &report, const char *name, void *target, void *replace, void *orig,
+                  int arg, int hooked, int through_trampoline, int original) {
+    using Fn = int (*)(int);
+    Fn *original_fn = static_cast<Fn *>(orig);
+    Fn volatile call = reinterpret_cast<Fn>(target);
+    const int rc = HookInstall(target, replace, reinterpret_cast<void **>(original_fn));
+    if (rc != HOOK_OK) {
+        report.Check(name, false, std::string("install: ") + HookStrError(rc));
+        return;
+    }
+    const bool active = HookIsHooked(target);
+    const int got_hooked = call(arg);
+    const int got_trampoline = (*original_fn)(arg);
+    const int rc_unhook = HookUninstall(target);
+    const bool still_hooked = HookIsHooked(target);
+    const int got_original = call(arg);
+
+    std::string detail = "hooked=" + std::to_string(got_hooked) + " trampoline=" +
+                         std::to_string(got_trampoline) + " restored=" + std::to_string(got_original);
+    report.Check(name,
+                 active && got_hooked == hooked && got_trampoline == through_trampoline &&
+                     rc_unhook == HOOK_OK && !still_hooked && got_original == original,
+                 detail);
+}
+
+void RunSimpleCases(TestReport &report) {
+    {
+        int (*volatile target)() = TargetSecretValue;
+        const int before = target();
+        const int rc = HookInstall(reinterpret_cast<void *>(TargetSecretValue),
+                                   reinterpret_cast<void *>(HookSecretValue),
+                                   reinterpret_cast<void **>(&g_orig_secret_value));
+        const int hooked = rc == HOOK_OK ? target() : -1;
+        const int rc_unhook = rc == HOOK_OK ? HookUninstall(reinterpret_cast<void *>(TargetSecretValue)) : rc;
+        const int restored = target();
+        report.Check("simple function", rc == HOOK_OK && before == 42 && hooked == 1042 &&
+                                           rc_unhook == HOOK_OK && restored == 42,
+                     "before=" + std::to_string(before) + " hooked=" + std::to_string(hooked) +
+                         " restored=" + std::to_string(restored));
+    }
+    {
+        Sum16Fn volatile target = TargetSum16;
+        const int before = target(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16);
+        const int expected = ExpectedSum16();
+        const int rc = HookInstall(reinterpret_cast<void *>(TargetSum16),
+                                   reinterpret_cast<void *>(HookSum16),
+                                   reinterpret_cast<void **>(&g_orig_sum16));
+        const int hooked = rc == HOOK_OK ? target(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16) : -1;
+        const int rc_unhook = rc == HOOK_OK ? HookUninstall(reinterpret_cast<void *>(TargetSum16)) : rc;
+        const int restored = target(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16);
+        report.Check("16 arguments (8 in registers, 8 on the stack)",
+                     rc == HOOK_OK && before == expected && hooked == expected + 99999 &&
+                         rc_unhook == HOOK_OK && restored == expected,
+                     "before=" + std::to_string(before) + " hooked=" + std::to_string(hooked) +
+                         " restored=" + std::to_string(restored));
+    }
+    {
+        using MixFn = double (*)(double, float, int, double);
+        MixFn volatile target = TargetMix;
+        const double before = target(1.5, 2.25f, 3, 0.5);
+        const int rc = HookInstall(reinterpret_cast<void *>(TargetMix), reinterpret_cast<void *>(HookMix),
+                                   reinterpret_cast<void **>(&g_orig_mix));
+        const double hooked = rc == HOOK_OK ? target(1.5, 2.25f, 3, 0.5) : -1.0;
+        const int rc_unhook = rc == HOOK_OK ? HookUninstall(reinterpret_cast<void *>(TargetMix)) : rc;
+        const double restored = target(1.5, 2.25f, 3, 0.5);
+        report.Check("floating-point arguments", rc == HOOK_OK && before == 9.75 && hooked == 10.25 &&
+                                                        rc_unhook == HOOK_OK && restored == 9.75,
+                     "before=" + std::to_string(before) + " hooked=" + std::to_string(hooked));
+    }
+}
+
+void RunRelocationCases(TestReport &report) {
+#define HOOK_OF(name) reinterpret_cast<void *>(Hook_##name)
+    CheckIntHook(report, "entry ADRP", reinterpret_cast<void *>(probe_adrp), HOOK_OF(probe_adrp),
+                 &g_orig_probe_adrp, 0, 177, 77, 77);
+    CheckIntHook(report, "entry CBZ (taken)", reinterpret_cast<void *>(probe_cbz),
+                 HOOK_OF(probe_cbz), &g_orig_probe_cbz, 0, 101, 1, 1);
+    CheckIntHook(report, "entry CBZ (not taken)", reinterpret_cast<void *>(probe_cbz),
+                 HOOK_OF(probe_cbz), &g_orig_probe_cbz, 5, 102, 2, 2);
+    CheckIntHook(report, "entry CBNZ (taken)", reinterpret_cast<void *>(probe_cbnz),
+                 HOOK_OF(probe_cbnz), &g_orig_probe_cbnz, 5, 101, 1, 1);
+    CheckIntHook(report, "entry CBNZ (not taken)", reinterpret_cast<void *>(probe_cbnz),
+                 HOOK_OF(probe_cbnz), &g_orig_probe_cbnz, 0, 102, 2, 2);
+    CheckIntHook(report, "entry TBZ (taken)", reinterpret_cast<void *>(probe_tbz), HOOK_OF(probe_tbz),
+                 &g_orig_probe_tbz, 2, 101, 1, 1);
+    CheckIntHook(report, "entry TBZ (not taken)", reinterpret_cast<void *>(probe_tbz),
+                 HOOK_OF(probe_tbz), &g_orig_probe_tbz, 3, 102, 2, 2);
+    CheckIntHook(report, "entry B.cond", reinterpret_cast<void *>(probe_bcond),
+                 HOOK_OF(probe_bcond), &g_orig_probe_bcond, 0, 101, 1, 1);
+    CheckIntHook(report, "entry B (tail call)", reinterpret_cast<void *>(probe_b), HOOK_OF(probe_b),
+                 &g_orig_probe_b, 5, 1016, 16, 16);
+    CheckIntHook(report, "entry PRFM (literal)", reinterpret_cast<void *>(probe_prfm),
+                 HOOK_OF(probe_prfm), &g_orig_probe_prfm, 0, 107, 7, 7);
+    CheckIntHook(report, "entry LDR W (literal)", reinterpret_cast<void *>(probe_ldr_w),
+                 HOOK_OF(probe_ldr_w), &g_orig_probe_ldr_w, 0, 0x12345679, 0x12345678, 0x12345678);
+#undef HOOK_OF
+
+    {
+        // probe_bl uses a stack-passed return address (see its definition).
+        int (*volatile call)(int) = CallProbeBl;
+        int (*volatile call_orig)(int) = CallProbeBlOrig;
+        const int before = call(5);
+        const int rc = HookInstall(reinterpret_cast<void *>(probe_bl), reinterpret_cast<void *>(Hook_probe_bl),
+                                   reinterpret_cast<void **>(&g_orig_probe_bl));
+        const int hooked = rc == HOOK_OK ? call(5) : -1;
+        const int trampoline = rc == HOOK_OK ? call_orig(5) : -1;
+        const int rc_unhook = rc == HOOK_OK ? HookUninstall(reinterpret_cast<void *>(probe_bl)) : rc;
+        const int restored = call(5);
+        report.Check("entry BL", rc == HOOK_OK && before == 16 && hooked == 1016 && trampoline == 16 &&
+                                   rc_unhook == HOOK_OK && restored == 16,
+                     "before=" + std::to_string(before) + " hooked=" + std::to_string(hooked) +
+                         " trampoline=" + std::to_string(trampoline) + " restored=" + std::to_string(restored));
+    }
+
+    {
+        long (*volatile target)(int) = probe_ldr_x;
+        constexpr long kExpected = static_cast<long>(0x1122334455667788LL);
+        const int rc = HookInstall(reinterpret_cast<void *>(probe_ldr_x),
+                                   reinterpret_cast<void *>(Hook_probe_ldr_x),
+                                   reinterpret_cast<void **>(&g_orig_probe_ldr_x));
+        const long hooked = rc == HOOK_OK ? target(0) : 0;
+        const long trampoline = rc == HOOK_OK ? g_orig_probe_ldr_x(0) : 0;
+        const int rc_unhook = rc == HOOK_OK ? HookUninstall(reinterpret_cast<void *>(probe_ldr_x)) : rc;
+        const long restored = target(0);
+        report.Check("entry LDR X (literal)",
+                     rc == HOOK_OK && hooked == kExpected + 16 && trampoline == kExpected &&
+                         rc_unhook == HOOK_OK && restored == kExpected,
+                     "hooked=" + ToHex(static_cast<uintptr_t>(hooked)));
+    }
+    {
+        long (*volatile target)(int) = probe_ldrsw;
+        const int rc = HookInstall(reinterpret_cast<void *>(probe_ldrsw),
+                                   reinterpret_cast<void *>(Hook_probe_ldrsw),
+                                   reinterpret_cast<void **>(&g_orig_probe_ldrsw));
+        const long hooked = rc == HOOK_OK ? target(0) : 0;
+        const long trampoline = rc == HOOK_OK ? g_orig_probe_ldrsw(0) : 0;
+        const int rc_unhook = rc == HOOK_OK ? HookUninstall(reinterpret_cast<void *>(probe_ldrsw)) : rc;
+        const long restored = target(0);
+        report.Check("entry LDRSW (literal)",
+                     rc == HOOK_OK && hooked == -12344 && trampoline == -12345 &&
+                         rc_unhook == HOOK_OK && restored == -12345,
+                     "hooked=" + std::to_string(hooked) + " trampoline=" + std::to_string(trampoline));
+    }
+    {
+        double (*volatile target)(int) = probe_ldr_d;
+        const int rc = HookInstall(reinterpret_cast<void *>(probe_ldr_d),
+                                   reinterpret_cast<void *>(Hook_probe_ldr_d),
+                                   reinterpret_cast<void **>(&g_orig_probe_ldr_d));
+        const double hooked = rc == HOOK_OK ? target(0) : 0;
+        const double trampoline = rc == HOOK_OK ? g_orig_probe_ldr_d(0) : 0;
+        const int rc_unhook = rc == HOOK_OK ? HookUninstall(reinterpret_cast<void *>(probe_ldr_d)) : rc;
+        const double restored = target(0);
+        report.Check("entry LDR D (literal)",
+                     rc == HOOK_OK && hooked == 11.0 && trampoline == 10.0 && rc_unhook == HOOK_OK &&
+                         restored == 10.0,
+                     "hooked=" + std::to_string(hooked) + " trampoline=" + std::to_string(trampoline));
+    }
+    {
+        float (*volatile target)(int) = probe_ldr_s;
+        const int rc = HookInstall(reinterpret_cast<void *>(probe_ldr_s),
+                                   reinterpret_cast<void *>(Hook_probe_ldr_s),
+                                   reinterpret_cast<void **>(&g_orig_probe_ldr_s));
+        const float hooked = rc == HOOK_OK ? target(0) : 0;
+        const float trampoline = rc == HOOK_OK ? g_orig_probe_ldr_s(0) : 0;
+        const int rc_unhook = rc == HOOK_OK ? HookUninstall(reinterpret_cast<void *>(probe_ldr_s)) : rc;
+        const float restored = target(0);
+        report.Check("entry LDR S (literal)",
+                     rc == HOOK_OK && hooked == 6.0f && trampoline == 5.0f && rc_unhook == HOOK_OK &&
+                         restored == 5.0f,
+                     "hooked=" + std::to_string(hooked) + " trampoline=" + std::to_string(trampoline));
+    }
+    {
+        auto volatile target = probe_ldr_q;
+        const int rc = HookInstall(reinterpret_cast<void *>(probe_ldr_q),
+                                   reinterpret_cast<void *>(Hook_probe_ldr_q),
+                                   reinterpret_cast<void **>(&g_orig_probe_ldr_q));
+        const v4si hooked = rc == HOOK_OK ? target(0) : (v4si){0, 0, 0, 0};
+        const v4si trampoline = rc == HOOK_OK ? g_orig_probe_ldr_q(0) : (v4si){0, 0, 0, 0};
+        const int rc_unhook = rc == HOOK_OK ? HookUninstall(reinterpret_cast<void *>(probe_ldr_q)) : rc;
+        const v4si restored = target(0);
+        bool ok = rc == HOOK_OK && rc_unhook == HOOK_OK;
+        for (int i = 0; i < 4; i++) {
+            ok = ok && hooked[i] == i + 2 && trampoline[i] == i + 1 && restored[i] == i + 1;
+        }
+        report.Check("entry LDR Q (literal)", ok,
+                     "hooked=" + std::to_string(hooked[0]) + "," + std::to_string(hooked[1]) + "," +
+                         std::to_string(hooked[2]) + "," + std::to_string(hooked[3]));
+    }
+}
+
+void RunStructCase(TestReport &report) {
+    using PairFn = Pair (*)(long, long);
+    PairFn volatile target = TargetPair;
+    const int rc = HookInstall(reinterpret_cast<void *>(TargetPair), reinterpret_cast<void *>(HookPair),
+                               reinterpret_cast<void **>(&g_orig_pair));
+    const Pair hooked = rc == HOOK_OK ? target(7, 3) : Pair{-1, -1};
+    const Pair trampoline = rc == HOOK_OK ? g_orig_pair(7, 3) : Pair{-1, -1};
+    const int rc_unhook = rc == HOOK_OK ? HookUninstall(reinterpret_cast<void *>(TargetPair)) : rc;
+    const Pair restored = target(7, 3);
+    report.Check("16-byte struct return (x0/x1)",
+                 rc == HOOK_OK && hooked.a == 100 && hooked.b == 40 && trampoline.a == 10 &&
+                     trampoline.b == 4 && rc_unhook == HOOK_OK && restored.a == 10 && restored.b == 4,
+                 "hooked=" + std::to_string(hooked.a) + "," + std::to_string(hooked.b) + " trampoline=" +
+                     std::to_string(trampoline.a) + "," + std::to_string(trampoline.b));
+}
+
+void RunLibcCase(TestReport &report) {
+    // A function in another library, looked up by name like a real client would.
+    using Fn = int (*)();
+    void *address = HookResolveSymbol("libc.so", "getpid");
+    if (!address) {
+        report.Check("libc.so getpid", false, "symbol not found");
+        return;
+    }
+    Fn volatile target = reinterpret_cast<Fn>(address);
+    const int before = target();
+    const int rc = HookInstall(address, reinterpret_cast<void *>(HookGetpid),
+                               reinterpret_cast<void **>(&g_orig_getpid));
+    const int hooked = rc == HOOK_OK ? target() : -1;
+    const int rc_unhook = rc == HOOK_OK ? HookUninstall(address) : rc;
+    const int restored = target();
+    report.Check("libc.so getpid", rc == HOOK_OK && hooked == before + 100000 && rc_unhook == HOOK_OK &&
+                                       restored == before,
+                 "before=" + std::to_string(before) + " hooked=" + std::to_string(hooked));
+}
+
+// A replacement more than 128MB away cannot be reached by the B written at
+// the target, so the engine has to route through a jump stub.
+void RunFarTargetCase(TestReport &report) {
+    const size_t page_size = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+    const uintptr_t reference = reinterpret_cast<uintptr_t>(&TargetSecretValue);
+    const uintptr_t replacement = reinterpret_cast<uintptr_t>(&HookFar);
+
+    void *far = nullptr;
+    for (uintptr_t distance : {1ull << 30, 2ull << 30, 3ull << 30, 4ull << 30}) {
+        for (uintptr_t sign : {1, 2}) {
+            const uintptr_t at = (sign == 1 ? reference + distance : reference - distance) &
+                                 ~(page_size - 1);
+            if (at < page_size) continue;
+            void *p = mmap(reinterpret_cast<void *>(at), page_size, PROT_READ | PROT_WRITE | PROT_EXEC,
+                           MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+            if (p == MAP_FAILED) continue;
+            // MOV W0, #7 ; RET
+            const uint32_t code[] = {0x528000E0, 0xD65F03C0};
+            memcpy(p, code, sizeof(code));
+            __builtin___clear_cache(static_cast<char *>(p), static_cast<char *>(p) + sizeof(code));
+            far = p;
+            break;
+        }
+        if (far) break;
+    }
+    if (!far) {
+        report.Check("far target (jump stub)", false, "could not map a distant function");
+        return;
+    }
+
+    const uintptr_t target_address = reinterpret_cast<uintptr_t>(far);
+    const int64_t gap = static_cast<int64_t>(replacement) - static_cast<int64_t>(target_address);
+    const bool out_of_range = gap >= (1 << 27) || gap < -(1 << 27);
+
+    using Fn = int (*)();
+    Fn volatile target = reinterpret_cast<Fn>(far);
+    const int before = target();
+    const int rc = HookInstall(far, reinterpret_cast<void *>(HookFar), reinterpret_cast<void **>(&g_orig_far));
+    const int hooked = rc == HOOK_OK ? target() : -1;
+    const int rc_unhook = rc == HOOK_OK ? HookUninstall(far) : rc;
+    const int restored = target();
+    munmap(far, page_size);
+
+    report.Check("far target (jump stub)",
+                 out_of_range && rc == HOOK_OK && before == 7 && hooked == 107 && rc_unhook == HOOK_OK &&
+                     restored == 7,
+                 "distance=" + std::to_string(gap / (1 << 20)) + "MB hooked=" + std::to_string(hooked));
+}
+
+void RunStressCase(TestReport &report) {
+    // One thread keeps calling the target while another flips the hook on and
+    // off. It must only ever observe the original or the hooked result.
+    std::atomic<bool> stop{false};
+    std::atomic<uint64_t> bad{0};
+    std::atomic<uint64_t> hooked_calls{0};
+    int (*volatile target)() = TargetStress;
+
+    std::thread worker([&] {
+        while (!stop.load(std::memory_order_relaxed)) {
+            const int value = target();
+            if (value == 11) {
+                hooked_calls.fetch_add(1, std::memory_order_relaxed);
+            } else if (value != 10) {
+                bad.fetch_add(1, std::memory_order_relaxed);
+            }
+        }
+    });
+
+    constexpr int kRounds = 500;
+    int failures = 0;
+    for (int i = 0; i < kRounds; i++) {
+        if (HookInstall(reinterpret_cast<void *>(TargetStress), reinterpret_cast<void *>(HookStress),
+                        reinterpret_cast<void **>(&g_orig_stress)) != HOOK_OK) {
+            failures++;
+            break;
+        }
+        if (HookUninstall(reinterpret_cast<void *>(TargetStress)) != HOOK_OK) {
+            failures++;
+            break;
+        }
+    }
+    stop.store(true);
+    worker.join();
+
+    report.Check("hook/unhook under load (500 rounds)",
+                 failures == 0 && bad.load() == 0 && hooked_calls.load() > 0,
+                 "hooked calls=" + std::to_string(hooked_calls.load()) + " bad=" +
+                     std::to_string(bad.load()) + " errors=" + std::to_string(failures));
+}
+
+void RunConcurrencyCase(TestReport &report) {
+    // Eight threads hook and unhook eight different functions at the same time.
+    std::atomic<bool> ok{true};
+    RunConcurrently(std::make_index_sequence<8>{}, &ok);
+    report.Check("8 threads hooking in parallel", ok.load());
+}
+
+void RunErrorCases(TestReport &report) {
+    int (*orig)() = nullptr;
+    int dummy = 0;
+    const int rc_null = HookInstall(nullptr, reinterpret_cast<void *>(HookSecretValue),
+                                    reinterpret_cast<void **>(&orig));
+    const int rc_data = HookInstall(&dummy, reinterpret_cast<void *>(HookSecretValue),
+                                    reinterpret_cast<void **>(&orig));
+    const int rc_unhook_unknown = HookUninstall(reinterpret_cast<void *>(&TargetSecretValue));
+    const int rc_aligned = HookInstall(reinterpret_cast<void *>(reinterpret_cast<uintptr_t>(&TargetSecretValue) | 2),
+                                       reinterpret_cast<void *>(HookSecretValue),
+                                       reinterpret_cast<void **>(&orig));
+    report.Check("error codes (null / data / unaligned / not hooked)",
+                 rc_null == HOOK_ERR_ARG && rc_data == HOOK_ERR_NOT_EXECUTABLE &&
+                     rc_aligned == HOOK_ERR_ARG && rc_unhook_unknown == HOOK_ERR_NOT_FOUND,
+                 std::string(HookStrError(rc_null)) + " / " + HookStrError(rc_data) + " / " +
+                     HookStrError(rc_unhook_unknown));
+
+    void *const target = reinterpret_cast<void *>(TargetSecretValue);
+    const int rc_first = HookInstall(target, reinterpret_cast<void *>(HookSecretValue),
+                                     reinterpret_cast<void **>(&orig));
+    const int rc_again = HookInstall(target, reinterpret_cast<void *>(HookStress),
+                                     reinterpret_cast<void **>(&orig));
+    const int rc_unhook = HookUninstall(target);
+    report.Check("double hook is rejected",
+                 rc_first == HOOK_OK && rc_again == HOOK_ERR_ALREADY_HOOKED && rc_unhook == HOOK_OK);
+}
+
+void RunSymbolCases(TestReport &report) {
+    void *const getpid_address = HookResolveSymbol("libc.so", "getpid");
+    void *const malloc_address = HookResolveSymbol(nullptr, "malloc");
+    void *const missing = HookResolveSymbol("libc.so", "no_such_symbol_here");
+    report.Check("HookResolveSymbol",
+                 getpid_address != nullptr && getpid_address == dlsym(RTLD_DEFAULT, "getpid") &&
+                     malloc_address == dlsym(RTLD_DEFAULT, "malloc") && missing == nullptr,
+                 "getpid=" + ToHex(reinterpret_cast<uintptr_t>(getpid_address)));
+    // Informational: libart internals are what LSPlant resolves at init.
+    void *const art = HookResolveSymbol("libart.so", "_ZN3art9ArtMethod14RegisterNativeEPKv");
+    report.text += "INFO  libart.so ArtMethod::RegisterNative: " + ToHex(reinterpret_cast<uintptr_t>(art)) + "\n";
+}
+
+std::string RunInlineTests() {
+    TestReport report;
+    RunSimpleCases(report);
+    RunStructCase(report);
+    RunRelocationCases(report);
+    RunLibcCase(report);
+    RunFarTargetCase(report);
+    RunStressCase(report);
+    RunConcurrencyCase(report);
+    RunErrorCases(report);
+    RunSymbolCases(report);
+
+    report.text += "\nInline hook: " + std::to_string(report.passed) + "/" +
+                   std::to_string(report.total) + " passed";
+    return report.text;
 }
 
 // ============================================================
 // MainActivity native methods
 // ============================================================
 
-static jstring nativeTestOpen(JNIEnv *env, jobject) {
-    // Diagnostic: check if open() is hooked by reading its first instruction
-    using open_fn_t = int(*)(const char*, int, ...);
-    auto open_fn = (open_fn_t)dlsym(RTLD_DEFAULT, "open");
-    uint32_t first_inst = *reinterpret_cast<uint32_t *>(open_fn);
-    LOGI("nativeTestOpen: open=%p, first_inst=0x%08X", open_fn, first_inst);
-
-    int fd = open_fn("/proc/self/maps", O_RDONLY);
-    LOGI("nativeTestOpen: fd=%d", fd);
-    if (fd >= 0) {
-        close(fd);
-        return env->NewStringUTF("open(\"/proc/self/maps\") -> fd closed");
-    }
-    return env->NewStringUTF("open(\"/proc/self/maps\") failed");
+jstring NativeRunInlineTests(JNIEnv *env, jclass) {
+    const std::string report = RunInlineTests();
+    return env->NewStringUTF(report.c_str());
 }
 
 // ============================================================
-// JNI_OnLoad: Initialize LSPlant + RegisterNatives
+// JNI_OnLoad
 // ============================================================
 
-extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
-    JNIEnv *env;
-    if (vm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) != JNI_OK) {
-        LOGE("JNI_OnLoad: GetEnv failed");
-        return JNI_ERR;
+// Registers the native methods of a Java class. The library is also usable
+// from native code alone, so a missing class is not an error.
+void RegisterNatives(JNIEnv *env, const char *class_name, const JNINativeMethod *methods,
+                     jint count) {
+    jclass clazz = env->FindClass(class_name);
+    if (!clazz) {
+        env->ExceptionClear();
+        LOGI("%s not present, skipping its native methods", class_name);
+        return;
     }
-
-    // Store JavaVM for JS Java bridge
-    JSEngine::SetJavaVM(vm);
-
-    // --- RegisterNatives for HookBridge (anti-detection: avoids Java_com_io_hook_* symbol pattern) ---
-    jclass hookBridgeClass = env->FindClass("com/io/hook/HookBridge");
-    if (!hookBridgeClass) {
-        LOGE("Failed to find HookBridge class");
-        return JNI_ERR;
+    if (env->RegisterNatives(clazz, methods, count) != JNI_OK || env->ExceptionCheck()) {
+        env->ExceptionClear();
+        LOGE("RegisterNatives failed for %s", class_name);
     }
+    env->DeleteLocalRef(clazz);
+}
 
-    static const JNINativeMethod bridgeMethods[] = {
-        {"nHook",        "(Ljava/lang/Object;Ljava/lang/reflect/Member;Ljava/lang/reflect/Method;)Ljava/lang/reflect/Method;", (void *) nativeHook},
-        {"nUnhook",      "(Ljava/lang/reflect/Member;)Z",   (void *) nativeUnhook},
-        {"nDeoptimize",  "(Ljava/lang/reflect/Member;)Z",   (void *) nativeDeoptimize},
-        {"nIsHooked",    "(Ljava/lang/reflect/Member;)Z",    (void *) nativeIsHooked},
-        {"isInitialized","()Z",                               (void *) nativeIsInitialized},
-    };
+}  // namespace
 
-    if (env->RegisterNatives(hookBridgeClass, bridgeMethods,
-                             sizeof(bridgeMethods) / sizeof(bridgeMethods[0])) < 0) {
-        LOGE("RegisterNatives failed for HookBridge");
-        return JNI_ERR;
-    }
+extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *) {
+    JNIEnv *env = nullptr;
+    if (vm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) != JNI_OK) return JNI_ERR;
 
-    // --- Initialize ELF symbol resolver for libart.so ---
-    if (!InitElfSymbolResolver()) {
-        LOGE("Failed to initialize ELF symbol resolver");
-    }
+    // Inline hooks on libart keep ART from undoing Java hooks; LSPlant installs them below.
+    if (!InitElfSymbolResolver()) LOGE("libart.so not found, Java hooks will not work");
 
-    // --- Configure LSPlant with anti-detection settings ---
+    // Generated class/field/source names look like proguard output instead of
+    // LSPlant's defaults, which detectors scan for.
     lsplant::InitInfo info;
-
     info.inline_hooker = [](void *target, void *hooker) -> void * {
         void *orig = nullptr;
-        if (HookInstall(target, hooker, &orig) == 0) {
-            return orig;
-        }
-        return nullptr;
+        return HookInstall(target, hooker, &orig) == HOOK_OK ? orig : nullptr;
     };
-
-    info.inline_unhooker = [](void *func) -> bool {
-        return HookUninstall(func) == 0;
-    };
-
-    info.art_symbol_resolver = [](std::string_view symbol) -> void * {
-        return ArtSymbolResolver(symbol);
-    };
-
+    info.inline_unhooker = [](void *func) -> bool { return HookUninstall(func) == HOOK_OK; };
+    info.art_symbol_resolver = [](std::string_view symbol) -> void * { return ArtSymbolResolver(symbol); };
     info.art_symbol_prefix_resolver = [](std::string_view prefix) -> void * {
         return ArtSymbolPrefixResolver(prefix);
     };
+    info.generated_class_name = "a";
+    info.generated_source_name = "";
+    info.generated_field_name = "b";
+    info.generated_method_name = "{target}";
 
-    // Anti-detection: change generated class/field/source names
-    // Default LSPlant uses "LSPHooker_" which is easily detected.
-    // These names look like proguard output: class a0, a1... with field b
-    info.generated_class_name  = kGenClassName;   // "a" → generated classes: a0, a1, a2...
-    info.generated_source_name = kGenSourceName;    // "" → no identifiable source tag
-    info.generated_field_name  = kGenFieldName;     // "b" → short generic field name
-    info.generated_method_name = "{target}";         // same as target method name
-
-    // --- Initialize LSPlant ---
     if (lsplant::Init(env, info)) {
-        g_lsplant_initialized = true;
-        LOGI("LSPlant initialized successfully");
+        g_lsplant_initialized.store(true);
+        LOGI("LSPlant initialized");
     } else {
-        LOGE("LSPlant initialization failed!");
+        LOGE("LSPlant initialization failed, Java hooks are disabled");
     }
 
-    // --- Initialize JS Engine ---
-    if (!JSEngine::Init()) {
-        LOGE("JSEngine initialization failed!");
-    } else {
-        LOGI("JSEngine initialized successfully");
+    static const JNINativeMethod kBridgeMethods[] = {
+        {"nHook", "(Ljava/lang/Object;Ljava/lang/reflect/Member;Ljava/lang/reflect/Method;)Ljava/lang/reflect/Method;",
+         reinterpret_cast<void *>(NativeHook)},
+        {"nUnhook", "(Ljava/lang/reflect/Member;)Z", reinterpret_cast<void *>(NativeUnhook)},
+        {"nDeoptimize", "(Ljava/lang/reflect/Member;)Z", reinterpret_cast<void *>(NativeDeoptimize)},
+        {"nIsHooked", "(Ljava/lang/reflect/Member;)Z", reinterpret_cast<void *>(NativeIsHooked)},
+        {"isInitialized", "()Z", reinterpret_cast<void *>(NativeIsInitialized)},
+    };
+    RegisterNatives(env, "com/io/hook/HookBridge", kBridgeMethods,
+                    sizeof(kBridgeMethods) / sizeof(kBridgeMethods[0]));
 
-        // Route JS send() to Java ScriptEngine.onNativeMessage()
-        JSEngine::SetSendCallback([vm](std::string msg) {
-            __android_log_print(ANDROID_LOG_INFO, "JSSend", "%s", msg.c_str());
-
-            if (!g_scriptEngineClass || !g_onNativeMessageMethod) return;
-
-            JNIEnv *env = nullptr;
-            if (vm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) != JNI_OK) {
-                vm->AttachCurrentThread(&env, nullptr);
-            }
-            if (env) {
-                jstring jmsg = env->NewStringUTF(msg.c_str());
-                env->CallStaticVoidMethod(g_scriptEngineClass, g_onNativeMessageMethod, jmsg);
-                if (env->ExceptionCheck()) env->ExceptionClear();
-                env->DeleteLocalRef(jmsg);
-            }
-        });
-
-        // Auto-start socket server for remote script injection
-        js_socket_server_start();
-    }
-
-    // --- RegisterNatives for ScriptEngine ---
-    jclass scriptEngineClass = env->FindClass("com/io/hook/ScriptEngine");
-    if (scriptEngineClass) {
-        static const JNINativeMethod scriptMethods[] = {
-            {"nativeLoadScript", "(Ljava/lang/String;)Ljava/lang/String;", (void *) nativeLoadScript},
-        };
-        if (env->RegisterNatives(scriptEngineClass, scriptMethods,
-                                 sizeof(scriptMethods) / sizeof(scriptMethods[0])) < 0) {
-            LOGE("RegisterNatives failed for ScriptEngine");
-        }
-
-        // Cache global ref and method ID for send() callback
-        g_scriptEngineClass = static_cast<jclass>(env->NewGlobalRef(scriptEngineClass));
-        g_onNativeMessageMethod = env->GetStaticMethodID(scriptEngineClass, "onNativeMessage",
-                                                          "(Ljava/lang/String;)V");
-        env->DeleteLocalRef(scriptEngineClass);
-    } else {
-        LOGE("Failed to find ScriptEngine class");
-    }
-
-    // --- RegisterNatives for MainActivity (testOpen) ---
-    jclass mainActivityClass = env->FindClass("com/io/hook/MainActivity");
-    if (mainActivityClass) {
-        static const JNINativeMethod mainMethods[] = {
-            {"nativeTestOpen", "()Ljava/lang/String;", (void *) nativeTestOpen},
-        };
-        if (env->RegisterNatives(mainActivityClass, mainMethods,
-                                 sizeof(mainMethods) / sizeof(mainMethods[0])) < 0) {
-            LOGE("RegisterNatives failed for MainActivity");
-        }
-    } else {
-        LOGE("Failed to find MainActivity class");
-    }
+    static const JNINativeMethod kMainMethods[] = {
+        {"nativeRunInlineTests", "()Ljava/lang/String;", reinterpret_cast<void *>(NativeRunInlineTests)},
+    };
+    RegisterNatives(env, "com/io/hook/MainActivity", kMainMethods,
+                    sizeof(kMainMethods) / sizeof(kMainMethods[0]));
 
     return JNI_VERSION_1_6;
-}
-
-// ============================================================
-// JNI: stringFromJNI (existing inline hook tests)
-// ============================================================
-
-extern "C" JNIEXPORT jstring JNICALL
-Java_com_io_hook_MainActivity_stringFromJNI(
-        JNIEnv *env, jobject /* this */) {
-
-    std::string result;
-    bool all_pass = true;
-
-    // ---- Test 1: Simple hook ----
-    LOGI("===== Test 1: Simple function hook =====");
-
-    int t1_before = get_secret_value();
-    LOGI("Before hook: %d", t1_before);
-
-    int t1_ret = HookInstall(
-        reinterpret_cast<void *>(reinterpret_cast<uintptr_t>(get_secret_value)),
-        reinterpret_cast<void *>(reinterpret_cast<uintptr_t>(fake_get_secret_value)),
-        reinterpret_cast<void **>(&orig_get_secret_value));
-
-    int t1_after = -1;
-    int t1_restored = -1;
-    bool t1_pass = false;
-
-    if (t1_ret == 0) {
-        t1_after = get_secret_value();
-        LOGI("After hook: %d", t1_after);
-
-        HookUninstall(
-            reinterpret_cast<void *>(reinterpret_cast<uintptr_t>(get_secret_value)));
-        t1_restored = get_secret_value();
-        LOGI("After unhook: %d", t1_restored);
-
-        t1_pass = (t1_before == 42 && t1_after == 1042 && t1_restored == 42);
-    }
-
-    LOGI("Test 1: %s", t1_pass ? "PASS" : "FAIL");
-    result += "Test 1: Simple hook\n";
-    result += "  Before: " + std::to_string(t1_before) + "\n";
-    result += "  Hooked: " + std::to_string(t1_after) + "\n";
-    result += "  Restore: " + std::to_string(t1_restored) + "\n";
-    result += std::string("  Result: ") + (t1_pass ? "PASS" : "FAIL") + "\n\n";
-    if (!t1_pass) all_pass = false;
-
-    // ---- Test 2: 16-parameter hook ----
-    LOGI("===== Test 2: 16-parameter function hook =====");
-
-    int t2_before = sum16_params(
-        1, 2, 3, 4, 5, 6, 7, 8,
-        9, 10, 11, 12, 13, 14, 15, 16);
-    int t2_expected = expected_sum16();
-    LOGI("Before hook: sum16=%d (expected %d)", t2_before, t2_expected);
-
-    int t2_ret = HookInstall(
-        reinterpret_cast<void *>(reinterpret_cast<uintptr_t>(sum16_params)),
-        reinterpret_cast<void *>(reinterpret_cast<uintptr_t>(fake_sum16)),
-        reinterpret_cast<void **>(&orig_sum16));
-
-    int t2_after = -1;
-    int t2_restored = -1;
-    bool t2_pass = false;
-
-    if (t2_ret == 0) {
-        t2_after = sum16_params(
-            1, 2, 3, 4, 5, 6, 7, 8,
-            9, 10, 11, 12, 13, 14, 15, 16);
-        LOGI("After hook: sum16=%d (expected %d)", t2_after, t2_expected + 99999);
-
-        HookUninstall(
-            reinterpret_cast<void *>(reinterpret_cast<uintptr_t>(sum16_params)));
-
-        t2_restored = sum16_params(
-            1, 2, 3, 4, 5, 6, 7, 8,
-            9, 10, 11, 12, 13, 14, 15, 16);
-        LOGI("After unhook: sum16=%d (expected %d)", t2_restored, t2_expected);
-
-        t2_pass = (t2_before == t2_expected)
-               && (t2_after == t2_expected + 99999)
-               && (t2_restored == t2_expected);
-    }
-
-    LOGI("Test 2: %s", t2_pass ? "PASS" : "FAIL");
-    result += "Test 2: 16-param hook\n";
-    result += "  Before: " + std::to_string(t2_before) + " (expect " + std::to_string(t2_expected) + ")\n";
-    result += "  Hooked: " + std::to_string(t2_after) + " (expect " + std::to_string(t2_expected + 99999) + ")\n";
-    result += "  Restore: " + std::to_string(t2_restored) + " (expect " + std::to_string(t2_expected) + ")\n";
-    result += std::string("  Result: ") + (t2_pass ? "PASS" : "FAIL") + "\n\n";
-    if (!t2_pass) all_pass = false;
-
-    // ---- Test 3: LSPlant status ----
-    result += "Test 3: Java Hook (LSPlant)\n";
-    result += std::string("  LSPlant: ") + (g_lsplant_initialized ? "INITIALIZED" : "FAILED") + "\n\n";
-
-    // ---- Summary ----
-    result += "========================\n";
-    result += std::string("All tests: ") + (all_pass ? "PASS" : "FAIL");
-
-    return env->NewStringUTF(result.c_str());
 }

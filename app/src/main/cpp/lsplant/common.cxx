@@ -7,6 +7,7 @@ module;
 #include <list>
 #include <shared_mutex>
 #include <string_view>
+#include <tuple>
 
 #include "logging.hpp"
 
@@ -96,8 +97,10 @@ inline auto IsJavaDebuggable(JNIEnv * env) {
 // 当前平台指针大小（32 位为 4，64 位为 8）
 constexpr auto kPointerSize = sizeof(void *);
 
-// 记录所有已 hook 的方法：键为目标方法，值为 (Java 层备份引用, ART 层备份方法)
-SharedHashMap<art::ArtMethod *, std::pair<jobject, art::ArtMethod *>> hooked_methods_;
+// 记录所有已 hook 的方法：键为目标方法，值为 (Java 层备份引用, ART 层备份方法, 备份方法的 jmethodID)
+// jmethodID 是 hook 时（BackupTo 之前）取的：之后 backup 的 declaring_class 会被改成目标类，
+// debuggable 运行时的索引型 jmethodID 再去编码就会按目标类的方法表越界读取
+SharedHashMap<art::ArtMethod *, std::tuple<jobject, art::ArtMethod *, jmethodID>> hooked_methods_;
 
 // 按类（ClassDef）分组记录已 hook 的方法，用于后续按类批量管理
 SharedHashMap<const art::dex::ClassDef *, phmap::flat_hash_set<art::ArtMethod *>>
@@ -122,7 +125,7 @@ std::shared_mutex jit_movements_lock_;
 inline art::ArtMethod *IsHooked(art::ArtMethod * art_method, bool including_backup = false) {
     art::ArtMethod *backup = nullptr;
     hooked_methods_.if_contains(art_method, [&backup, &including_backup](const auto &it) {
-        if (including_backup || it.second.first) backup = it.second.second;
+        if (including_backup || std::get<0>(it.second)) backup = std::get<1>(it.second);
     });
     return backup;
 }
@@ -131,7 +134,7 @@ inline art::ArtMethod *IsHooked(art::ArtMethod * art_method, bool including_back
 inline art::ArtMethod *IsBackup(art::ArtMethod * art_method) {
     art::ArtMethod *backup = nullptr;
     hooked_methods_.if_contains(art_method, [&backup](const auto &it) {
-        if (!it.second.first) backup = it.second.second;
+        if (!std::get<0>(it.second)) backup = std::get<1>(it.second);
     });
     return backup;
 }
@@ -148,15 +151,16 @@ inline std::list<std::pair<art::ArtMethod *, art::ArtMethod *>> GetJitMovements(
 }
 
 // 记录一个已 hook 的方法：将目标方法和备份方法的映射关系存入 hooked_methods_ 和 hooked_classes_
-inline void RecordHooked(art::ArtMethod * target, const art::dex::ClassDef *class_def,
-                         jobject reflected_backup, art::ArtMethod *backup) {
+inline void RecordHooked(art::ArtMethod *target, const art::dex::ClassDef *class_def,
+                         jobject reflected_backup, art::ArtMethod *backup, jmethodID backup_id) {
     hooked_classes_.lazy_emplace_l(
         class_def, [&target](auto &it) { it.second.emplace(target); },
         [&class_def, &target](const auto &ctor) {
             ctor(class_def, phmap::flat_hash_set<art::ArtMethod *>{target});
         });
-    hooked_methods_.insert({std::make_pair(target, std::make_pair(reflected_backup, backup)),
-                            std::make_pair(backup, std::make_pair(nullptr, target))});
+    hooked_methods_.insert(
+        std::make_pair(target, std::make_tuple(reflected_backup, backup, backup_id)));
+    hooked_methods_.insert(std::make_pair(backup, std::make_tuple(nullptr, target, nullptr)));
 }
 
 // 记录一个已去优化的方法，同时存入方法集合和按类分组的映射中

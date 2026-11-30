@@ -1,16 +1,17 @@
 package com.io.hook;
 
-import androidx.appcompat.app.AppCompatActivity;
-
 import android.os.Bundle;
-import android.util.Log;
 import android.widget.Button;
-import android.widget.EditText;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import androidx.appcompat.app.AppCompatActivity;
+
 import com.io.hook.databinding.ActivityMainBinding;
 
+/**
+ * Runs the two engines' self-tests and prints the reports.
+ */
 public class MainActivity extends AppCompatActivity {
 
     private static final String TAG = "HookDemo";
@@ -22,25 +23,6 @@ public class MainActivity extends AppCompatActivity {
     private ActivityMainBinding binding;
     private TextView tvOutput;
     private ScrollView scrollOutput;
-    private EditText etScript;
-
-    private static final String DEFAULT_SCRIPT =
-            "var openPtr = Module.findExportByName(\"libc.so\", \"open\");\n" +
-            "if (openPtr) {\n" +
-            "    Interceptor.attach(openPtr, {\n" +
-            "        onEnter: function(ctx) {\n" +
-            "            var path = Memory.readUtf8String(ctx.x0);\n" +
-            "            var flags = ctx.x1.toInt32();\n" +
-            "            send(\"open(\\\"\" + path + \"\\\", \" + flags + \")\");\n" +
-            "        },\n" +
-            "        onLeave: function(ctx) {\n" +
-            "            send(\"  -> fd = \" + ctx.retval.toInt32());\n" +
-            "        }\n" +
-            "    });\n" +
-            "    send(\"Hook installed on open @ \" + openPtr);\n" +
-            "} else {\n" +
-            "    send(\"ERROR: Cannot find open in libc.so\");\n" +
-            "}";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -49,36 +31,44 @@ public class MainActivity extends AppCompatActivity {
         binding = ActivityMainBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
 
-        etScript = binding.etScript;
-        etScript.setText(DEFAULT_SCRIPT);
-
         tvOutput = binding.tvOutput;
         scrollOutput = binding.scrollOutput;
 
-        // Route JS send() output to the TextView
-        ScriptEngine.setMessageListener(msg -> runOnUiThread(() -> appendOutput(msg)));
+        binding.btnRunAll.setOnClickListener(v -> run(true, true));
+        binding.btnRunInline.setOnClickListener(v -> run(true, false));
+        binding.btnRunJava.setOnClickListener(v -> run(false, true));
 
-        Button btnRunScript = binding.btnRunScript;
-        Button btnTestOpen = binding.btnTestOpen;
+        appendOutput("LSPlant: " + (HookBridge.isInitialized() ? "initialized" : "FAILED"));
 
-        btnRunScript.setOnClickListener(v -> {
-            String script = etScript.getText().toString();
-            appendOutput(">>> Running script...");
-            String result = ScriptEngine.loadScript(script);
-            appendOutput("Result: " + result);
-        });
-
-        btnTestOpen.setOnClickListener(v -> {
-            appendOutput(">>> Calling open(\"/proc/self/maps\")...");
-            String result = nativeTestOpen();
-            appendOutput("Result: " + result);
-        });
+        // `am start -n com.io.hook/.MainActivity --ez selftest true` runs both suites unattended.
+        if (getIntent().getBooleanExtra("selftest", false)) run(true, true);
     }
 
-    private void appendOutput(String line) {
-        tvOutput.append(line + "\n");
+    // The suites block for a moment (thread suspension, hook loops), so they run off the UI thread.
+    private void run(boolean inline, boolean javaHook) {
+        setButtonsEnabled(false);
+        appendOutput(">>> running...");
+        new Thread(() -> {
+            StringBuilder result = new StringBuilder();
+            if (inline) result.append(nativeRunInlineTests()).append("\n\n");
+            if (javaHook) result.append(JavaHookTest.run()).append("\n\n");
+            runOnUiThread(() -> {
+                appendOutput(result.toString());
+                setButtonsEnabled(true);
+            });
+        }, "hook-self-test").start();
+    }
+
+    private void setButtonsEnabled(boolean enabled) {
+        binding.btnRunAll.setEnabled(enabled);
+        binding.btnRunInline.setEnabled(enabled);
+        binding.btnRunJava.setEnabled(enabled);
+    }
+
+    private void appendOutput(String text) {
+        tvOutput.append(text.endsWith("\n") || text.isEmpty() ? text : text + "\n");
         scrollOutput.post(() -> scrollOutput.fullScroll(ScrollView.FOCUS_DOWN));
     }
 
-    public native String nativeTestOpen();
+    private static native String nativeRunInlineTests();
 }
