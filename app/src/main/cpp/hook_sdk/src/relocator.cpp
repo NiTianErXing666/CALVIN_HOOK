@@ -155,13 +155,13 @@ RelocatedCode RelocateInstructions(uintptr_t src, uint32_t count, uintptr_t dst,
     }
 
     // Hand control back to the original code. A direct B keeps the trampoline
-    // register transparent and BTI-safe; callers place it within B range.
-    if (!w.CanEmitB(dst, return_addr)) {
-        LOGE("Relocate: return address %p out of B range from %p",
-             reinterpret_cast<void *>(return_addr), reinterpret_cast<void *>(dst));
-        return result;
+    // register transparent and BTI-safe; a trampoline that had to be placed out
+    // of its target's reach returns through the absolute branch instead.
+    if (w.CanEmitB(dst, return_addr)) {
+        w.EmitB(dst, return_addr);
+    } else {
+        literals.push_back({w.EmitLdrX17Branch(), return_addr});
     }
-    w.EmitB(dst, return_addr);
 
     w.Align(8);
     for (const auto &literal : literals) {

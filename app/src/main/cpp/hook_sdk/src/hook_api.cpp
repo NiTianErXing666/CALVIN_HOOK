@@ -13,13 +13,14 @@
 
 namespace {
 
-// The entry's patch is a single direct B, which reaches +/-128 MB, so the code
-// it jumps to must sit within that. The trampoline (relocated instruction plus
-// the branch back to the caller) is tried within 64 MB first. When no gap is
-// to be found there, it is placed anywhere in the address space and a relay
-// near the target takes the entry's branch: the relay is the jump stub that
-// would otherwise be built for a far replacement, holding the absolute address
-// of the trampoline (as *orig_func) or of the replacement itself.
+// The entry's patch is a single direct B, which reaches +/-128 MB, so whatever
+// it jumps to must sit within that. Placement goes in three steps:
+//   1. within 64 MB of the target, the common case;
+//   2. anywhere inside B reach (+/-128 MB), where the trampoline's own branch
+//      back to the caller still fits;
+//   3. anywhere in the address space, with a relay next to the target taking
+//      the entry's B and an absolute branch carrying control back. The
+//      trampoline's return branch is absolute in this case as well.
 constexpr size_t kTrampolineNearRange = 64u << 20;
 // Room for any one relocated instruction, its literal and the branch back.
 constexpr size_t kTrampolineSize = 64;
@@ -27,6 +28,7 @@ constexpr size_t kRelaySize = 32;  // LDR X17, =address ; BR X17 (+ literal)
 // A stub only has to be reachable from the target with a B; back off one page
 // so the offset stays strictly inside the range.
 constexpr size_t kStubRange = static_cast<size_t>(arm64::kBRange) - 65536;
+constexpr size_t kReachRange = kStubRange;
 constexpr size_t kRelayRange = kStubRange;
 
 // B from `from` to `to`, or 0 when out of reach.
@@ -64,12 +66,14 @@ int HookInstall(void *target, void *replace, void **orig_func) {
     auto &allocator = ExecMemoryAllocator::Shared();
 
     // The trampoline holds the relocated instruction and the branch back to the
-    // instruction after the entry; where it lives does not change either. Near
-    // first; anywhere in the address space with a relay when the window is full.
+    // instruction after the entry. Near first; still inside B reach when that
+    // window is full; anywhere in the address space with a relay beside the
+    // target when not even B reach has room.
     void *trampoline = allocator.Alloc(kTrampolineSize, src, kTrampolineNearRange);
     void *relay = nullptr;
+    if (!trampoline) trampoline = allocator.Alloc(kTrampolineSize, src, kReachRange);
     if (!trampoline) {
-        trampoline = allocator.Alloc(kTrampolineSize, 0, 0);
+        trampoline = allocator.AllocAnywhere(kTrampolineSize);
         if (!trampoline) {
             LOGE("HookInstall: no executable memory anywhere for %p", target);
             return HOOK_ERR_ALLOC;

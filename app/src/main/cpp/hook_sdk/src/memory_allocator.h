@@ -18,6 +18,10 @@ public:
     // The memory is zeroed and not executable until the first Write().
     void *Alloc(size_t size, uintptr_t near, size_t range);
 
+    // Same, anywhere in the address space that has room. A range of zero in
+    // Alloc() means "anywhere" as well; this is the explicit form.
+    void *AllocAnywhere(size_t size);
+
     // Copy code into a block returned by Alloc(). Pages stay executable
     // throughout, so trampolines that share the page keep running.
     // Returns false if `addr` is not inside a block or mprotect fails.
@@ -32,7 +36,8 @@ private:
         size_t used;
     };
 
-    void *MapInGap(size_t size, uintptr_t near, size_t range);
+    void *AllocateLocked(size_t size, uintptr_t lo, uintptr_t hi);
+    void *MapInGap(size_t size, uintptr_t lo, uintptr_t hi);
 
     std::mutex mutex_;
     std::vector<Block> blocks_;  // guarded by mutex_

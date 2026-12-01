@@ -138,7 +138,7 @@ void *getpid_addr = HookResolveSymbol("libc.so", "getpid");
 
 - **目标处只覆盖一条指令。** 入口被替换成一条 `B`：replacement 在 ±128MB 内直接跳过去，否则跳到目标附近的跳转桩（`LDR X17, =replace ; BR X17 ; .quad replace`）。单条 32 位写入天然原子；入口之后的字面量池、跳转表永远不会被覆盖。
 - **跳板**（原函数）= 重定位后的第一条指令 + 一条直接 `B` 回到 `target+4`。跳板优先分配在目标 64MB 以内，回跳永远是直接分支：不破坏寄存器，也不会经间接分支落进 BTI 保护的页面中间。
-- **接力跳板**：目标 64MB 内没有可映射空隙时，跳板放到地址空间任意可执行位置（±128MB 的入口补丁够不着它），改为在目标旁放一个接力跳板（`LDR X17, =跳板; BR X17`）接过入口的 `B`；`*orig_func` 仍指向真跳板。两者都放不下（整段地址空间没有可执行空隙）才会 `HOOK_ERR_ALLOC`。
+- **跳板放不下 64MB 内时按三级退让**：① 目标 64MB 内（常规）；② 目标 ±128MB 内（单条 `B` 还够得着，跳板自己的回跳也还在范围内，不需要任何中继）；③ 地址空间任意可执行位置 + 目标旁的接力跳板（`LDR X17, =跳板; BR X17`）接过入口的 `B`，此时跳板的回跳改绝对分支（`LDR X17, =target+4; BR X17`）。`*orig_func` 始终指向真跳板。只有整段地址空间都没有可执行空隙才会 `HOOK_ERR_ALLOC`。
 - **指令重定位**覆盖全部 PC 相对指令：`B`、`BL`、`B.cond`、`CBZ/CBNZ`、`TBZ/TBNZ`、`LDR literal`（W / X / LDRSW / S / D / Q，PRFM 当提示丢弃）、`ADR`、`ADRP`。`AL`/`NV` 在 A64 里都是无条件跳转，按 `B` 处理。
 - **线程安全**：注册表和内存池各有一把锁；`*orig_func` 在打补丁之前发布；卸载后跳板不回收（可能还有线程在里面执行）。
 - **权限**：改代码时只临时给页面加 W 位（全程保持可执行），写完恢复成 maps 里原来的保护。
@@ -352,7 +352,7 @@ adb logcat -d -s HookDemo:I
 
 | 套件 | 覆盖 |
 |---|---|
-| Inline hook（29 项） | 普通函数、16 参数、浮点参数、结构体返回；入口为 ADRP / CBZ / CBNZ / TBZ / B.cond / B / BL / PRFM / LDR 各宽度 literal；hook libc `getpid`；1GB 外远目标走跳转桩；±64MB 窗口被占满时走接力跳板；带负载 hook/unhook 500 轮；8 线程并发；错误码；符号解析 |
+| Inline hook（30 项） | 普通函数、16 参数、浮点参数、结构体返回；入口为 ADRP / CBZ / CBNZ / TBZ / B.cond / B / BL / PRFM / LDR 各宽度 literal；hook libc `getpid`；1GB 外远目标走跳转桩；±64MB 窗口占满时跳板落到 127MB（±128MB 直达）；远回跳用绝对分支；带负载 hook/unhook 500 轮；8 线程并发；错误码；符号解析 |
 | Java hook · dex 引擎（14 项） | before/after、invokeOriginal、returnConstant、hookAllMethods、hookAllConstructors、优先级、异常、hook/unhook 200 次、框架方法 |
 | Java hook · native 引擎（36 项） | 静态/实例/构造函数；15 个混合参数（整型与浮点寄存器溢出到栈）；全部返回类型；String/Object；void；异常重抛与吞掉；setThrowable；synchronized；invokeOriginal；hookAllMethods；`Method.invoke`；优先级；回调抛 C++ 异常；回调里自我 unhook；hook/unhook 100 次；`Modifier.isNative()`；原方法内和回调内的堆栈；deoptimize；实例 hook（只对自己的接收者触发、按名字、和类级 hook 共存、接收者被回收后仍可 unhook）；`setThisObject`（转给另一个对象、传 null 抛 NPE）；`thisObject` 在 before/after 里可用、`isStatic()`；参数越界读写；hook 本来就 native 的方法（原函数可达、native 标志保持、堆栈不多帧）；4 线程边调边 hook/unhook 30 轮；压测之后方法恢复成普通 Java 方法 |
 
@@ -360,9 +360,9 @@ adb logcat -d -s HookDemo:I
 
 | 设备 | 系统 | debug 包 | release 包 |
 |---|---|---|---|
-| Pixel 5 | Android 14 | 79/79 | 79/79 |
-| 云机 22041211AC (MT6895) | Android 14 / HyperOS | 79/79 | 79/79 |
-| RK3588 | Android 14 / userdebug | 79/79 | 79/79 |
+| Pixel 5 | Android 14 | 80/80 | 80/80 |
+| 云机 22041211AC (MT6895) | Android 14 / HyperOS | 80/80 | 80/80 |
+| RK3588 | Android 14 / userdebug | 80/80 | 80/80 |
 
 ---
 
@@ -415,6 +415,7 @@ adb logcat -d -s HookAgent HookProbe
 | `--wait SECONDS` | 等进程出现的秒数（默认 5，配合 `-n` / `-f`） |
 | `-l, --lib PATH` | 要注入的 so，默认 `/data/local/tmp/libhook.so` |
 | `-e, --entry SYMBOL` | 加载后调用的导出函数，签名 `void f()`；默认 `hook_agent_main`，填 `-` 不调 |
+| `-A, --arg STRING` | 传给入口的第一个参数（目标进程里的 `const char *`，最长 4096 字节）；入口写成 `void f(const char *arg)`。不传时 x0 为 0，`void f()` 的入口照常工作 |
 | `-d, --direct` | 走 `dlopen(PATH)`，不走 memfd |
 | `-s, --ps` | 列出进程后退出 |
 | `-v, --verbose` | 打印各模块基址、函数地址、fd、句柄 |
@@ -430,11 +431,25 @@ adb shell "run-as com.example.app sh -c 'cp /data/local/tmp/hook-inject /data/lo
 1. `PTRACE_ATTACH` 主线程（tid = pid），`PTRACE_GETREGSET` 保存寄存器。
 2. 从 `/proc/<pid>/maps` 找 `libc.so` 和 `linker64`，用 `process_vm_readv` 读对方的 ELF 头、`PT_DYNAMIC`、`.dynsym`（GNU hash 走最后一条链数符号）。`dlopen / dlsym / dlerror / android_dlopen_ext` **不在任何 ELF 的符号表里**：libc 只是引用它们，由 linker 运行时给出；能找到的是 linker 自己导出的 `__loader_android_dlopen_ext / __loader_dlopen / __loader_dlsym / __loader_dlerror`，比公开版多一个 caller 地址参数，传 0 表示默认命名空间。
 3. 远程调用：x0–x7 放参数，sp 挪到原 sp 下方 8KB（上面留作参数区），pc 指向函数，`x30 = 0` 当返回陷阱；`PTRACE_CONT` 后轮询 `waitpid`，等到 `SIGSEGV` 且 `pc == 0` 即返回，x0 是返回值；其它信号原样转发，`SIGSEGV` 但 `pc != 0` 说明目标函数里崩了。
-4. 送 payload：在目标里 `mmap` 一块内存，用 `process_vm_writev` 把 so 写进去，再让目标自己 `memfd_create("hook")` 并 `write` 进去。全程不经过文件路径；也不重开 `/proc/<pid>/fd/N`——run-as 下重开会被 SELinux 拒。
+4. 送 payload：在目标里 `mmap` 一块内存，用 `process_vm_writev` 把 so 写进去，再让目标自己 `memfd_create(<so 的文件名>)` 并 `write` 进去（所以 `/proc/<pid>/maps` 里能看到 `memfd:libxxx.so`，可以据此判断一个进程有没有被注入过）。全程不经过文件路径；也不重开 `/proc/<pid>/fd/N`——run-as 下重开会被 SELinux 拒。
 5. `__loader_android_dlopen_ext(soname, RTLD_NOW, &extinfo, 0)`，`extinfo = { ANDROID_DLEXT_USE_LIBRARY_FD, fd }`：按 fd 加载，不检查命名空间的搜索路径。
-6. `__loader_dlsym(handle, entry, 0)` 找入口并调用，恢复寄存器，`PTRACE_DETACH`。出错时顺手调 `__loader_dlerror` 把 linker 的原话打出来。
+6. `__loader_dlsym(handle, entry, 0)` 找入口并调用（有 `--arg` 时字符串先写到目标栈顶的保留区，指针作为 x0 传入），恢复寄存器，`PTRACE_DETACH`。出错时顺手调 `__loader_dlerror` 把 linker 的原话打出来。
 
 ### 被注入的一侧
+
+给入口传配置（例如隐藏名单）用 `--arg`：
+
+```bash
+hook-inject -p 1234 -l libcalvin_hide.so -e calvin_hide_main --arg 'hide=me.weishu.kernelsu'
+```
+
+```cpp
+extern "C" __attribute__((visibility("default"))) void calvin_hide_main(const char *arg) {
+    // arg 在目标进程里，由注入器事先写好；不要 free，也不要在这次调用结束后继续持有
+}
+```
+
+别的工程想把自己的 payload 和本库的引擎编成一个 so，不用拷源码，CMake 里 `include(<CALVIN_HOOK>/app/src/main/cpp/hook_sdk.cmake)` 拿到静态目标 `hook_sdk` 和 `lsplant`，链接进自己的 SHARED 目标即可（注入器 `hook-inject` 本身也是这么被别的 App 工程编进去的）。
 
 `libhook.so` 导出 `hook_agent_main`（`agent_entry.cpp`），对应 frida 的 `frida_agent_main`：`dlopen` 不会跑 `JNI_OnLoad`，所以它起一个线程，`HookResolveSymbol("libart.so", "JNI_GetCreatedJavaVMs")` 拿 JavaVM（注入进来的库落在默认命名空间，`dlsym(RTLD_DEFAULT)` 看不见 libart），`AttachCurrentThread` 后 `hook::HookBridge::init(env)`，引擎就绪。日志 tag `HookAgent`（`starting in pid N` / `engine started`），release 包也打印。自己的 so 要接这套流程，照样导出一个 `hook_agent_main` 即可，用 `-e` 可以换成别的名字。
 
@@ -460,7 +475,7 @@ adb shell "run-as com.example.app sh -c 'cp /data/local/tmp/hook-inject /data/lo
 ## 九、已知限制
 
 - 只支持 arm64。
-- inline hook 的跳板优先放目标 64MB 内；没有空隙时放地址空间任意可执行处并在目标旁放接力跳板（±128MB 内）。两种情况都失败（整段地址空间没有可执行空隙）才会 `HOOK_ERR_ALLOC`。
+- inline hook 的跳板优先放目标 64MB 内；没有空隙时先退到 ±128MB（一条 `B` 直达），再退到地址空间任意可执行处 + 目标旁接力跳板。三级都放不下（整段地址空间没有可执行空隙）才会 `HOOK_ERR_ALLOC`。
 - 跳板、跳转桩和 native 引擎的 hook 状态都不回收：卸载后再次 hook 同一目标会重新分配。
 - 没有停止世界的机制。别的线程恰好从函数入口**之后**跳进被覆盖的那一条指令时会先经过 replacement——所以目标处只覆盖一条指令，把窗口压到最小。
 - `deoptimize()` 只对方法自身生效；已经把被 hook 方法内联进去的调用方，要分别 deoptimize 才会走到 hook。

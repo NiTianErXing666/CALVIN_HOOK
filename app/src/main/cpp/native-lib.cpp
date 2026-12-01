@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
 #include <string>
@@ -17,6 +18,7 @@
 
 #include "hook_java.h"
 #include "hook_sdk.h"
+#include "relocator.h"
 #include "java_hook_internal.h"
 #include "lsplant.hpp"
 
@@ -615,7 +617,7 @@ void RunLibcCase(TestReport &report) {
 // with MOV W0, #7 ; RET. Null when the address cannot be mapped.
 void *MapFarFunction(uintptr_t reference, size_t distance, int sign, size_t page_size,
                      size_t *size_out) {
-    for (uintptr_t step = 0; step < 8; step++) {
+    for (uintptr_t step = 0; step < 256; step++) {
         const uintptr_t delta = distance + step * page_size;
         const uintptr_t at =
             ((sign == 1 ? reference + delta : reference - delta)) & ~(page_size - 1);
@@ -644,56 +646,109 @@ void RunFarTargetCase(TestReport &report) {
     const uintptr_t replacement = reinterpret_cast<uintptr_t>(&HookFar);
 
     auto run_case = [&](const char *name, size_t distance, bool fill_window) {
-        void *far = nullptr;
-        size_t far_size = 0;
-        for (uintptr_t sign : {1, 2}) {
-            far = MapFarFunction(reference, distance, static_cast<int>(sign), page_size, &far_size);
-            if (far) break;
-        }
-        if (!far) {
-            report.Check(name, false, "could not map a distant function");
-            return;
-        }
-        const uintptr_t target_address = reinterpret_cast<uintptr_t>(far);
-        const int64_t gap = static_cast<int64_t>(replacement) - target_address;
-        const bool out_of_range = gap >= (1 << 27) || gap < -(1 << 27);
+        // Slightly wider than the allocator's 64 MB window, so that window is
+        // fully interior-mapped and its edge is not mistaken for a gap.
+        constexpr size_t kFill = 68ull << 20;
+        // Address space layouts differ per device and per app build, and a filled
+        // window can land on someone else's mapping: walk outwards until one far
+        // page comes with the room this case needs.
+        for (size_t extra : {0ull, 1ull, 2ull, 3ull, 4ull, 6ull}) {
+            for (uintptr_t sign : {1, 2}) {
+                size_t far_size = 0;
+                void *far = MapFarFunction(reference, distance + extra * (1ull << 30),
+                                           static_cast<int>(sign), page_size, &far_size);
+                if (!far) continue;
+                const uintptr_t target_address = reinterpret_cast<uintptr_t>(far);
 
-        void *window_low = nullptr;
-        void *window_high = nullptr;
-        if (fill_window) {
-            window_low = mmap(reinterpret_cast<void *>(target_address - (64ull << 20)),
-                              64ull << 20, PROT_READ | PROT_WRITE | PROT_EXEC,
-                              MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-            window_high = mmap(reinterpret_cast<void *>(target_address + page_size),
-                               (64ull << 20) - page_size, PROT_READ | PROT_WRITE | PROT_EXEC,
-                               MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+                void *window_low = nullptr;
+                void *window_high = nullptr;
+                if (fill_window) {
+                    window_low = mmap(reinterpret_cast<void *>(target_address - kFill), kFill,
+                                      PROT_READ | PROT_WRITE | PROT_EXEC,
+                                      MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+                    window_high = mmap(reinterpret_cast<void *>(target_address + page_size),
+                                       kFill - page_size, PROT_READ | PROT_WRITE | PROT_EXEC,
+                                       MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+                    if (window_low == MAP_FAILED || window_high == MAP_FAILED) {
+                        if (window_low != MAP_FAILED) munmap(window_low, kFill);
+                        if (window_high != MAP_FAILED) munmap(window_high, kFill - page_size);
+                        munmap(far, far_size);
+                        continue;  // crowded spot: try another one
+                    }
+                }
+
+                const int64_t gap =
+                    static_cast<int64_t>(replacement) - static_cast<int64_t>(target_address);
+                const bool out_of_range = gap >= (1 << 27) || gap < -(1 << 27);
+                using Fn = int (*)();
+                Fn volatile target = reinterpret_cast<Fn>(far);
+                const int before = target();
+                const int rc = HookInstall(far, reinterpret_cast<void *>(HookFar),
+                                           reinterpret_cast<void **>(&g_orig_far));
+                const int hooked = rc == HOOK_OK ? target() : -1;
+                const int rc_unhook = rc == HOOK_OK ? HookUninstall(far) : rc;
+                const int restored = target();
+                if (window_low != MAP_FAILED) munmap(window_low, kFill);
+                if (window_high != MAP_FAILED) munmap(window_high, kFill - page_size);
+                munmap(far, far_size);
+
+                // In the filled-window case the trampoline cannot be within 64 MB:
+                // the reach tier has to have placed it, which is what the fill is for.
+                const int64_t trampoline_distance =
+                    g_orig_far
+                        ? std::abs(static_cast<int64_t>(
+                                       reinterpret_cast<uintptr_t>(g_orig_far)) -
+                                   static_cast<int64_t>(target_address))
+                        : -1;
+                const bool placement_checked =
+                    !fill_window || trampoline_distance > static_cast<int64_t>(64ull << 20);
+                report.Check(name,
+                             out_of_range && placement_checked && rc == HOOK_OK && before == 7 &&
+                                 hooked == 107 && rc_unhook == HOOK_OK && restored == 7,
+                             "distance=" + std::to_string(gap / (1 << 20)) +
+                                 "MB trampoline=" + std::to_string(trampoline_distance >> 20) +
+                                 "MB rc=" + std::to_string(rc) +
+                                 " hooked=" + std::to_string(hooked));
+                return;
+            }
         }
-        const bool window_full = !fill_window || (window_low != MAP_FAILED && window_high != MAP_FAILED);
-
-        using Fn = int (*)();
-        Fn volatile target = reinterpret_cast<Fn>(far);
-        const int before = target();
-        const int rc = HookInstall(far, reinterpret_cast<void *>(HookFar),
-                                   reinterpret_cast<void **>(&g_orig_far));
-        const int hooked = rc == HOOK_OK ? target() : -1;
-        const int rc_unhook = rc == HOOK_OK ? HookUninstall(far) : rc;
-        const int restored = target();
-        if (window_low != MAP_FAILED && window_low)
-            munmap(window_low, 64ull << 20);
-        if (window_high != MAP_FAILED && window_high)
-            munmap(window_high, (64ull << 20) - page_size);
-        munmap(far, far_size);
-
-        report.Check(name,
-                     out_of_range && window_full && rc == HOOK_OK && before == 7 && hooked == 107 &&
-                         rc_unhook == HOOK_OK && restored == 7,
-                     "window=" + std::string(fill_window ? (window_full ? "full" : "open") : "-") +
-                         " distance=" + std::to_string(gap / (1 << 20)) +
-                         "MB rc=" + std::to_string(rc) + " hooked=" + std::to_string(hooked));
+        report.Check(name, false, "could not map a distant function");
     };
 
+    // A trampoline placed out of its target's reach returns through an absolute
+    // branch, so relocation has to emit one instead of failing.
+    {
+        const uintptr_t origin = reinterpret_cast<uintptr_t>(&TargetSecretValue);
+        const uintptr_t dst = origin + (200ull << 20);  // beyond B reach
+        const arm64::RelocatedCode code = arm64::RelocateInstructions(origin, 1, dst, origin + 4);
+        bool absolute = false;
+        std::string words;
+        if (code.valid) {
+            const auto *w = reinterpret_cast<const uint32_t *>(code.code.data());
+            const size_t count = code.code.size() / 4;
+            for (size_t i = 0; i < count && i < 10; i++) {
+                char text[16];
+                snprintf(text, sizeof text, "%08x ", w[i]);
+                words += text;
+            }
+            const uint64_t last =
+                *reinterpret_cast<const uint64_t *>(code.code.data() + code.code.size() - 8);
+            for (size_t i = 0; i + 1 < count; i++) {
+                // LDR X17, =address ; BR X17 (the literal displacement is filled in later)
+                const bool ldr_x17 = (w[i] & 0xFF00001Fu) == 0x58000011u;
+                if (ldr_x17 && w[i + 1] == 0xD61F0220 && last == origin + 4) {
+                    absolute = true;
+                    break;
+                }
+            }
+        }
+        report.Check("relocation of a far return uses an absolute branch", absolute,
+                     "size=" + std::to_string(code.code.size()) + " valid=" +
+                         std::to_string(int(code.valid)) + " words=" + words);
+    }
+
     run_case("far target (jump stub)", 1ull << 30, false);
-    run_case("far target with no gap within 64 MB (relay)", 2ull << 30, true);
+    run_case("far target with no gap within 64 MB", 2ull << 30, true);
 }
 
 void RunStressCase(TestReport &report) {

@@ -35,8 +35,22 @@ void *ExecMemoryAllocator::Alloc(size_t size, uintptr_t near, size_t range) {
 
     std::lock_guard lock(mutex_);
 
+    // A zero range cannot be satisfied by any address inside it; it is the
+    // caller asking for any address at all.
+    if (range == 0) return AllocateLocked(size, 0, UINTPTR_MAX);
     const uintptr_t lo = near > range ? near - range : 0;
     const uintptr_t hi = near + range;
+    return AllocateLocked(size, lo, hi);
+}
+
+void *ExecMemoryAllocator::AllocAnywhere(size_t size) {
+    if (size == 0) return nullptr;
+    size = RoundUp(size, kAlignment);
+    std::lock_guard lock(mutex_);
+    return AllocateLocked(size, 0, UINTPTR_MAX);
+}
+
+void *ExecMemoryAllocator::AllocateLocked(size_t size, uintptr_t lo, uintptr_t hi) {
 
     // Reuse a page that already has room and is close enough.
     for (auto &block : blocks_) {
@@ -47,19 +61,17 @@ void *ExecMemoryAllocator::Alloc(size_t size, uintptr_t near, size_t range) {
         return reinterpret_cast<void *>(at);
     }
 
-    return MapInGap(size, near, range);
+    return MapInGap(size, lo, hi);
 }
 
-// Maps a fresh block into the first gap of the address space that is both
-// large enough and within `range` of `near`.
-void *ExecMemoryAllocator::MapInGap(size_t size, uintptr_t near, size_t range) {
+// Maps a fresh block into the first gap of the address space that is large
+// enough and inside [lo, hi].
+void *ExecMemoryAllocator::MapInGap(size_t size, uintptr_t lo, uintptr_t hi) {
     std::vector<MemoryRegion> regions;
     if (!ReadMemoryRegions(regions)) return nullptr;
 
     const size_t page_size = PageSize();
     const size_t mapped_size = RoundUp(size, page_size);
-    const uintptr_t lo = near > range ? near - range : 0;
-    const uintptr_t hi = near + range;
 
     auto try_gap = [&](uintptr_t gap_start, uintptr_t gap_end) -> void * {
         uintptr_t at = std::max(RoundUp(gap_start, page_size), RoundUp(lo, page_size));
