@@ -154,7 +154,6 @@ RelocatedCode RelocateInstructions(uintptr_t src, uint32_t count, uintptr_t dst,
         }
     }
 
-    // Hand control back to the original code. A direct B keeps the trampoline
     // register transparent and BTI-safe; callers place it within B range.
     if (!w.CanEmitB(dst, return_addr)) {
         LOGE("Relocate: return address %p out of B range from %p",

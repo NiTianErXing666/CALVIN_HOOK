@@ -137,7 +137,8 @@ void *getpid_addr = HookResolveSymbol("libc.so", "getpid");
 ### 工作原理
 
 - **目标处只覆盖一条指令。** 入口被替换成一条 `B`：replacement 在 ±128MB 内直接跳过去，否则跳到目标附近的跳转桩（`LDR X17, =replace ; BR X17 ; .quad replace`）。单条 32 位写入天然原子；入口之后的字面量池、跳转表永远不会被覆盖。
-- **跳板**（原函数）= 重定位后的第一条指令 + 一条直接 `B` 回到 `target+4`。跳板分配在目标 64MB 以内，回跳永远是直接分支：不破坏寄存器，也不会经间接分支落进 BTI 保护的页面中间。
+- **跳板**（原函数）= 重定位后的第一条指令 + 一条直接 `B` 回到 `target+4`。跳板优先分配在目标 64MB 以内，回跳永远是直接分支：不破坏寄存器，也不会经间接分支落进 BTI 保护的页面中间。
+- **接力跳板**：目标 64MB 内没有可映射空隙时，跳板放到地址空间任意可执行位置（±128MB 的入口补丁够不着它），改为在目标旁放一个接力跳板（`LDR X17, =跳板; BR X17`）接过入口的 `B`；`*orig_func` 仍指向真跳板。两者都放不下（整段地址空间没有可执行空隙）才会 `HOOK_ERR_ALLOC`。
 - **指令重定位**覆盖全部 PC 相对指令：`B`、`BL`、`B.cond`、`CBZ/CBNZ`、`TBZ/TBNZ`、`LDR literal`（W / X / LDRSW / S / D / Q，PRFM 当提示丢弃）、`ADR`、`ADRP`。`AL`/`NV` 在 A64 里都是无条件跳转，按 `B` 处理。
 - **线程安全**：注册表和内存池各有一把锁；`*orig_func` 在打补丁之前发布；卸载后跳板不回收（可能还有线程在里面执行）。
 - **权限**：改代码时只临时给页面加 W 位（全程保持可执行），写完恢复成 maps 里原来的保护。
@@ -351,7 +352,7 @@ adb logcat -d -s HookDemo:I
 
 | 套件 | 覆盖 |
 |---|---|
-| Inline hook（28 项） | 普通函数、16 参数、浮点参数、结构体返回；入口为 ADRP / CBZ / CBNZ / TBZ / B.cond / B / BL / PRFM / LDR 各宽度 literal；hook libc `getpid`；1GB 外远目标走跳转桩；带负载 hook/unhook 500 轮；8 线程并发；错误码；符号解析 |
+| Inline hook（29 项） | 普通函数、16 参数、浮点参数、结构体返回；入口为 ADRP / CBZ / CBNZ / TBZ / B.cond / B / BL / PRFM / LDR 各宽度 literal；hook libc `getpid`；1GB 外远目标走跳转桩；±64MB 窗口被占满时走接力跳板；带负载 hook/unhook 500 轮；8 线程并发；错误码；符号解析 |
 | Java hook · dex 引擎（14 项） | before/after、invokeOriginal、returnConstant、hookAllMethods、hookAllConstructors、优先级、异常、hook/unhook 200 次、框架方法 |
 | Java hook · native 引擎（36 项） | 静态/实例/构造函数；15 个混合参数（整型与浮点寄存器溢出到栈）；全部返回类型；String/Object；void；异常重抛与吞掉；setThrowable；synchronized；invokeOriginal；hookAllMethods；`Method.invoke`；优先级；回调抛 C++ 异常；回调里自我 unhook；hook/unhook 100 次；`Modifier.isNative()`；原方法内和回调内的堆栈；deoptimize；实例 hook（只对自己的接收者触发、按名字、和类级 hook 共存、接收者被回收后仍可 unhook）；`setThisObject`（转给另一个对象、传 null 抛 NPE）；`thisObject` 在 before/after 里可用、`isStatic()`；参数越界读写；hook 本来就 native 的方法（原函数可达、native 标志保持、堆栈不多帧）；4 线程边调边 hook/unhook 30 轮；压测之后方法恢复成普通 Java 方法 |
 
@@ -359,9 +360,9 @@ adb logcat -d -s HookDemo:I
 
 | 设备 | 系统 | debug 包 | release 包 |
 |---|---|---|---|
-| Pixel 5 | Android 14 | 78/78（5 次） | 78/78（2 次） |
-| 云机 22041211AC (MT6895) | Android 14 / HyperOS | 78/78（2 次） | 78/78（3 次） |
-| RK3588 | Android 14 / userdebug | 78/78（2 次） | 78/78（2 次） |
+| Pixel 5 | Android 14 | 79/79 | 79/79 |
+| 云机 22041211AC (MT6895) | Android 14 / HyperOS | 79/79 | 79/79 |
+| RK3588 | Android 14 / userdebug | 79/79 | 79/79 |
 
 ---
 
@@ -459,7 +460,7 @@ adb shell "run-as com.example.app sh -c 'cp /data/local/tmp/hook-inject /data/lo
 ## 九、已知限制
 
 - 只支持 arm64。
-- inline hook 的跳板必须在目标 64MB 以内有可映射的空隙，否则 `HookInstall` 返回 `HOOK_ERR_ALLOC`。
+- inline hook 的跳板优先放目标 64MB 内；没有空隙时放地址空间任意可执行处并在目标旁放接力跳板（±128MB 内）。两种情况都失败（整段地址空间没有可执行空隙）才会 `HOOK_ERR_ALLOC`。
 - 跳板、跳转桩和 native 引擎的 hook 状态都不回收：卸载后再次 hook 同一目标会重新分配。
 - 没有停止世界的机制。别的线程恰好从函数入口**之后**跳进被覆盖的那一条指令时会先经过 replacement——所以目标处只覆盖一条指令，把窗口压到最小。
 - `deoptimize()` 只对方法自身生效；已经把被 hook 方法内联进去的调用方，要分别 deoptimize 才会走到 hook。

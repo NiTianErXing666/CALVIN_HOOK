@@ -611,51 +611,89 @@ void RunLibcCase(TestReport &report) {
 
 // A replacement more than 128MB away cannot be reached by the B written at
 // the target, so the engine has to route through a jump stub.
+// Builds a function page `distance` bytes above or below `reference` and fills it
+// with MOV W0, #7 ; RET. Null when the address cannot be mapped.
+void *MapFarFunction(uintptr_t reference, size_t distance, int sign, size_t page_size,
+                     size_t *size_out) {
+    for (uintptr_t step = 0; step < 8; step++) {
+        const uintptr_t delta = distance + step * page_size;
+        const uintptr_t at =
+            ((sign == 1 ? reference + delta : reference - delta)) & ~(page_size - 1);
+        if (at < page_size) continue;
+        void *p = mmap(reinterpret_cast<void *>(at), page_size, PROT_READ | PROT_WRITE | PROT_EXEC,
+                       MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+        if (p == MAP_FAILED) continue;
+        // MOV W0, #7 ; RET
+        const uint32_t code[] = {0x528000E0, 0xD65F03C0};
+        memcpy(p, code, sizeof(code));
+        __builtin___clear_cache(static_cast<char *>(p), static_cast<char *>(p) + sizeof(code));
+        *size_out = page_size;
+        return p;
+    }
+    return nullptr;
+}
+
+// Case 1: far target, far replacement — a jump stub near the target carries the
+// entry across. Case 2: the whole 64 MB window around the target is claimed, so
+// the trampoline has to land far away and a relay near the target carries the
+// entry over. The two cases use pages 1 GB and 2 GB from the same reference, so
+// neither one's allocator blocks fall inside the other one's window.
 void RunFarTargetCase(TestReport &report) {
     const size_t page_size = static_cast<size_t>(sysconf(_SC_PAGESIZE));
     const uintptr_t reference = reinterpret_cast<uintptr_t>(&TargetSecretValue);
     const uintptr_t replacement = reinterpret_cast<uintptr_t>(&HookFar);
 
-    void *far = nullptr;
-    for (uintptr_t distance : {1ull << 30, 2ull << 30, 3ull << 30, 4ull << 30}) {
+    auto run_case = [&](const char *name, size_t distance, bool fill_window) {
+        void *far = nullptr;
+        size_t far_size = 0;
         for (uintptr_t sign : {1, 2}) {
-            const uintptr_t at = (sign == 1 ? reference + distance : reference - distance) &
-                                 ~(page_size - 1);
-            if (at < page_size) continue;
-            void *p = mmap(reinterpret_cast<void *>(at), page_size, PROT_READ | PROT_WRITE | PROT_EXEC,
-                           MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-            if (p == MAP_FAILED) continue;
-            // MOV W0, #7 ; RET
-            const uint32_t code[] = {0x528000E0, 0xD65F03C0};
-            memcpy(p, code, sizeof(code));
-            __builtin___clear_cache(static_cast<char *>(p), static_cast<char *>(p) + sizeof(code));
-            far = p;
-            break;
+            far = MapFarFunction(reference, distance, static_cast<int>(sign), page_size, &far_size);
+            if (far) break;
         }
-        if (far) break;
-    }
-    if (!far) {
-        report.Check("far target (jump stub)", false, "could not map a distant function");
-        return;
-    }
+        if (!far) {
+            report.Check(name, false, "could not map a distant function");
+            return;
+        }
+        const uintptr_t target_address = reinterpret_cast<uintptr_t>(far);
+        const int64_t gap = static_cast<int64_t>(replacement) - target_address;
+        const bool out_of_range = gap >= (1 << 27) || gap < -(1 << 27);
 
-    const uintptr_t target_address = reinterpret_cast<uintptr_t>(far);
-    const int64_t gap = static_cast<int64_t>(replacement) - static_cast<int64_t>(target_address);
-    const bool out_of_range = gap >= (1 << 27) || gap < -(1 << 27);
+        void *window_low = nullptr;
+        void *window_high = nullptr;
+        if (fill_window) {
+            window_low = mmap(reinterpret_cast<void *>(target_address - (64ull << 20)),
+                              64ull << 20, PROT_READ | PROT_WRITE | PROT_EXEC,
+                              MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+            window_high = mmap(reinterpret_cast<void *>(target_address + page_size),
+                               (64ull << 20) - page_size, PROT_READ | PROT_WRITE | PROT_EXEC,
+                               MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+        }
+        const bool window_full = !fill_window || (window_low != MAP_FAILED && window_high != MAP_FAILED);
 
-    using Fn = int (*)();
-    Fn volatile target = reinterpret_cast<Fn>(far);
-    const int before = target();
-    const int rc = HookInstall(far, reinterpret_cast<void *>(HookFar), reinterpret_cast<void **>(&g_orig_far));
-    const int hooked = rc == HOOK_OK ? target() : -1;
-    const int rc_unhook = rc == HOOK_OK ? HookUninstall(far) : rc;
-    const int restored = target();
-    munmap(far, page_size);
+        using Fn = int (*)();
+        Fn volatile target = reinterpret_cast<Fn>(far);
+        const int before = target();
+        const int rc = HookInstall(far, reinterpret_cast<void *>(HookFar),
+                                   reinterpret_cast<void **>(&g_orig_far));
+        const int hooked = rc == HOOK_OK ? target() : -1;
+        const int rc_unhook = rc == HOOK_OK ? HookUninstall(far) : rc;
+        const int restored = target();
+        if (window_low != MAP_FAILED && window_low)
+            munmap(window_low, 64ull << 20);
+        if (window_high != MAP_FAILED && window_high)
+            munmap(window_high, (64ull << 20) - page_size);
+        munmap(far, far_size);
 
-    report.Check("far target (jump stub)",
-                 out_of_range && rc == HOOK_OK && before == 7 && hooked == 107 && rc_unhook == HOOK_OK &&
-                     restored == 7,
-                 "distance=" + std::to_string(gap / (1 << 20)) + "MB hooked=" + std::to_string(hooked));
+        report.Check(name,
+                     out_of_range && window_full && rc == HOOK_OK && before == 7 && hooked == 107 &&
+                         rc_unhook == HOOK_OK && restored == 7,
+                     "window=" + std::string(fill_window ? (window_full ? "full" : "open") : "-") +
+                         " distance=" + std::to_string(gap / (1 << 20)) +
+                         "MB rc=" + std::to_string(rc) + " hooked=" + std::to_string(hooked));
+    };
+
+    run_case("far target (jump stub)", 1ull << 30, false);
+    run_case("far target with no gap within 64 MB (relay)", 2ull << 30, true);
 }
 
 void RunStressCase(TestReport &report) {
