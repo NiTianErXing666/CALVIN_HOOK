@@ -51,6 +51,16 @@ app/src/main/
     └── MainActivity.java      # 自测入口
 ```
 
+离线工具在仓库根的 `tools/` 下（不参与 APK 构建）：
+
+```
+tools/sohook/                  # 离线静态 patch：把 inline hook 直接合并进目标 .so（见第九节）
+├── src/                       # 主机端 patcher：ELF 手术、静态重定位、payload 布局、handler 构建
+├── runtime/                   # 链进目标 .so 的 freestanding runtime（log / resolve / base）
+├── test/                      # ARM64 测试库、probe、实机矩阵脚本
+└── build.sh                   # 构建 patcher + 测试产物
+```
+
 ---
 
 ## 一、单一 so
@@ -484,7 +494,63 @@ extern "C" __attribute__((visibility("default"))) void calvin_hide_main(const ch
 
 ---
 
-## 九、已知限制
+## 九、离线静态 Patch（sohook）
+
+`tools/sohook` 把 inline hook **直接写进目标 `.so` 文件**：产物还是单个 `.so`，`dlopen` 时函数就已经是被 hook 的状态。不需要注入器、不需要伴生库、目标进程里不执行任何安装代码。完整文档见 `tools/sohook/README.md`。
+
+### 用法
+
+```bash
+bash tools/sohook/build.sh          # 主机 patcher（不依赖 NDK；handler 模式才用 NDK）
+
+# 一个 handler；原函数经 sohook_orig_target_add 调用
+tools/sohook/.build-host/sohook patch libfoo.so -o libfoo.so \
+    --symbol target_add --handler target_add_hook --source handler.c
+
+# 多 hook：每个 --symbol/--vaddr 开一个新 hook，后可跟 --handler/--return/--passthrough
+tools/sohook/.build-host/sohook patch libfoo.so -o libfoo.so \
+    --symbol target_add --handler target_add_hook --source handler.c \
+    --symbol target_global --handler target_global_hook --source handler.c \
+    --symbol target_ret --return 99 \
+    --symbol target_debug --passthrough
+
+tools/sohook/.build-host/sohook verify libfoo.so -v
+tools/sohook/.build-host/sohook info libfoo.so
+```
+
+### 原理
+
+文件末尾追加 R‑X / R‑W 两个 `PT_LOAD`，程序头表搬进新段并补 `PT_PHDR`。目标入口改成跳到 slot gate：
+
+```
+gate:  bti c
+       adr  x16, gate
+       adrp x17, slot_page
+       ldr  x18, [x17, #slot]     ; slot = dest - gate，链接期差值，与加载基址无关
+       add  x16, x16, x18
+       br   x16
+```
+
+被覆盖的原指令搬进 trampoline（静态 PIC 重定位：B/BL、条件分支、CBZ/TBZ、ADR/ADRP、LDR literal、段内跳转重映射）。入口补丁三档自动选择：±128 MiB 内一条 `B gate`；否则跳到可执行段尾部零填充里 12 字节的 relay；再不行入口写 3 条 `ADRP/ADD/BR`。`--passthrough` 时 slot 指向 trampoline，hook 装上但不生效。
+
+handler 由 NDK clang 按 freestanding PIC 编译，链接期给全符号地址，直接并进同一个 `.so`。runtime 只提供 `sohook_log`、`sohook_resolve`、`sohook_base` 和 `SOHOOK_ORIGINAL` 宏；没有 libc、没有 GOT、不跑构造函数。多 handler 同源共用一个 blob。
+
+RW 段开头的 `SoHookRegistry` 记录每个 hook 的 target/gate/trampoline/handler/slot/tier/relay，`verify`/`info` 读它。
+
+### 实测（Pixel 5，Android 14）
+
+`bash tools/sohook/test/run-matrix.sh`：C + C++ 两个 handler blob、四个 hook（共享 blob + return + passthrough）、`-z separate-code` 库上的 tier 2×2 + tier 3、`BL`/`B` 裸函数的 passthrough 与强制 tier 3，返回值和 logcat 全部符合预期。
+
+### 限制
+
+- 只处理 ELF64/AArch64 `ET_DYN`；输入不能已经 patch 过（没有 `--append`）。
+- tier 3 要求目标函数 ≥ 12 字节且没有外部引用落入后 8 字节。
+- handler 不能有 GOT、静态构造函数、TLS；需要初始化就做惰性初始化。
+- `sohook_resolve` 不支持从 APK 直接映射的模块。
+
+---
+
+## 十、已知限制
 
 - 只支持 arm64。
 - inline hook 的跳板优先放目标 64MB 内；没有空隙时依次退到 ±128MB、任意地址 + 接力跳板、接力跳板放进可执行映射末尾的零填充。都放不下才会 `HOOK_ERR_ALLOC`。入口补丁始终是一条原子写入的 `B`，不做多条指令的内联长跳转。
