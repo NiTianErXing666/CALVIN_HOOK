@@ -13,7 +13,6 @@ size_t Occurrences(const std::string &text, const std::string &part) {
 }
 
 void RunDetection(Report &r, JNIEnv *env, const Target &t) {
-    const char *value_frame = "com.io.hook.NativeHookTargets.computeValue:";
     const char *trace_frame = "com.io.hook.NativeHookTargets.traceInside:";
     {
         const std::string plain = Modifiers(env, t, "computeValue");

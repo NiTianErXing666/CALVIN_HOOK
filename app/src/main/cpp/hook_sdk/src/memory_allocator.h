@@ -6,7 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
-#include <unordered_set>
+#include <unordered_map>
 #include <vector>
 
 // Pool of executable memory for trampolines and jump stubs.
@@ -51,5 +51,6 @@ private:
 
     std::mutex mutex_;
     std::vector<Block> blocks_;  // guarded by mutex_
-    std::unordered_set<uintptr_t> caves_;  // mapping ends already used, guarded by mutex_
+    // Next free byte at the end of each mapping used for caves, keyed by mapping end.
+    std::unordered_map<uintptr_t, uintptr_t> cave_cursor_;  // guarded by mutex_
 };

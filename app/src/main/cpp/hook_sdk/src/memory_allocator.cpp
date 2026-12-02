@@ -114,23 +114,28 @@ void *ExecMemoryAllocator::AllocInCave(size_t size, uintptr_t near, size_t range
 
     std::vector<MemoryRegion> regions;
     if (!ReadMemoryRegions(regions)) return nullptr;
+    const size_t wanted = RoundUp(size, 8);
     for (auto it = regions.rbegin(); it != regions.rend(); ++it) {
         const MemoryRegion &mapping = *it;
-        // Only padding at the end of a mapped file counts: anonymous executable memory is
-        // usually JIT code, whose zeros are somebody's next method.
-        if (!mapping.executable || !mapping.file_backed) continue;
-        if (size > mapping.end - mapping.start) continue;
-        if (mapping.end > near + range || mapping.end - size < near - range) continue;
-        if (caves_.count(mapping.end)) continue;
-        const uintptr_t at = mapping.end - size;
-        // Executable file mappings are r-x on Android, so the padding can be read back.
+        // Only padding at the end of a mapped file counts, and it has to be readable to be
+        // checked: anonymous executable memory is usually JIT code, whose zeros are
+        // somebody's next method.
+        if (!mapping.executable || !mapping.readable || !mapping.file_backed) continue;
+        if (wanted > mapping.end - mapping.start) continue;
+        if (mapping.end > near + range || mapping.end - wanted < near - range) continue;
+        // Several caves can share one tail: they are taken from its end downwards.
+        auto cursor = cave_cursor_.find(mapping.end);
+        const uintptr_t top = cursor == cave_cursor_.end() ? mapping.end : cursor->second;
+        if (top < mapping.start + wanted) continue;
+        const uintptr_t at = top - wanted;
         const auto *bytes = reinterpret_cast<const uint8_t *>(at);
         bool zeros = true;
-        for (size_t i = 0; i < size; i++) zeros &= bytes[i] == 0;
+        for (size_t i = 0; i < wanted; i++) zeros &= bytes[i] == 0;
         if (!zeros) continue;
 
-        caves_.insert(mapping.end);
-        blocks_.push_back(Block{at, size, size});
+        if (cursor == cave_cursor_.end()) cave_cursor_.emplace(mapping.end, at);
+        else cursor->second = at;
+        blocks_.push_back(Block{at, wanted, wanted});
         LOGD("ExecMemoryAllocator: %zu bytes of cave at %p", size, (void *) at);
         return reinterpret_cast<void *>(at);
     }

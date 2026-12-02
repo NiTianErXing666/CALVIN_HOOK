@@ -5,6 +5,7 @@
 #include "logging.h"
 #include "memory_allocator.h"
 
+#include <cstdio>
 #include <cstring>
 #include <mutex>
 #include <string>
@@ -85,13 +86,17 @@ bool ValidShorty(std::string_view shorty) {
     return true;
 }
 
-// The marshaler only depends on the shorty, so one serves every method that shares it.
+// The marshaler only depends on the shorty and on the dispatcher it calls, so one serves
+// every method that shares both.
 void *AcquireMarshaler(std::string_view shorty, Dispatch dispatch) {
     static std::mutex mutex;
     static std::unordered_map<std::string, void *> marshalers;
 
     std::lock_guard lock(mutex);
+    char suffix[32];
+    snprintf(suffix, sizeof suffix, "@%p", reinterpret_cast<void *>(dispatch));
     std::string key(shorty);
+    key += suffix;
     if (auto it = marshalers.find(key); it != marshalers.end()) return it->second;
 
     const uint32_t params = static_cast<uint32_t>(shorty.size() - 1);
