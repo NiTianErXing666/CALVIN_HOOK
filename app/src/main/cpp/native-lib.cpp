@@ -2,7 +2,9 @@
 
 #include <android/log.h>
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <sys/mman.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 
 #include <atomic>
@@ -614,27 +616,60 @@ void RunLibcCase(TestReport &report) {
 // A replacement more than 128MB away cannot be reached by the B written at
 // the target, so the engine has to route through a jump stub.
 // Builds a function page `distance` bytes above or below `reference` and fills it
-// with MOV W0, #7 ; RET. Null when the address cannot be mapped.
+// with MOV W0, #7 ; RET. With `file_backed` the page comes from a memfd, the way
+// mapped code always does, so its padding counts as a code cave. Null when the
+// address cannot be mapped.
 void *MapFarFunction(uintptr_t reference, size_t distance, int sign, size_t page_size,
-                     size_t *size_out) {
+                     bool file_backed, size_t *size_out) {
     for (uintptr_t step = 0; step < 256; step++) {
         const uintptr_t delta = distance + step * page_size;
         const uintptr_t at =
             ((sign == 1 ? reference + delta : reference - delta)) & ~(page_size - 1);
         if (at < page_size) continue;
-        void *p = mmap(reinterpret_cast<void *>(at), page_size, PROT_READ | PROT_WRITE | PROT_EXEC,
-                       MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+        void *p = nullptr;
+        int fd = -1;
+        if (file_backed) {
+            fd = static_cast<int>(syscall(SYS_memfd_create, "farfn", 0));
+            if (fd < 0) return nullptr;
+            if (ftruncate(fd, static_cast<off_t>(page_size)) != 0) {
+                close(fd);
+                return nullptr;
+            }
+            // MOV W0, #7 ; RET
+            const uint32_t code[] = {0x528000E0, 0xD65F03C0};
+            if (write(fd, code, sizeof(code)) != static_cast<ssize_t>(sizeof(code))) {
+                close(fd);
+                return nullptr;
+            }
+            p = mmap(reinterpret_cast<void *>(at), page_size, PROT_READ | PROT_EXEC,
+                     MAP_SHARED | MAP_FIXED_NOREPLACE, fd, 0);
+            close(fd);
+        } else {
+            p = mmap(reinterpret_cast<void *>(at), page_size, PROT_READ | PROT_WRITE | PROT_EXEC,
+                     MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+            if (p != MAP_FAILED) {
+                const uint32_t code[] = {0x528000E0, 0xD65F03C0};
+                memcpy(p, code, sizeof(code));
+                __builtin___clear_cache(static_cast<char *>(p),
+                                        static_cast<char *>(p) + sizeof(code));
+            }
+        }
         if (p == MAP_FAILED) continue;
-        // MOV W0, #7 ; RET
-        const uint32_t code[] = {0x528000E0, 0xD65F03C0};
-        memcpy(p, code, sizeof(code));
-        __builtin___clear_cache(static_cast<char *>(p), static_cast<char *>(p) + sizeof(code));
         *size_out = page_size;
         return p;
     }
     return nullptr;
 }
 
+enum class Fill { None, Window, Reach };
+
+// Case 1: far target, far replacement — a jump stub near the target carries the
+// entry across. Case 2: the 64 MB window around the target is claimed, so the
+// trampoline lands further out, still within one branch's reach. Case 3: no page
+// can be mapped anywhere within reach, so the trampoline goes anywhere and the
+// entry's branch lands in the zero padding at the end of the target's own page.
+// Each case uses its own page, 1, 2 and 3 GB from the same reference, so the
+// allocator blocks of one never fall inside the window of another.
 // Case 1: far target, far replacement — a jump stub near the target carries the
 // entry across. Case 2: the whole 64 MB window around the target is claimed, so
 // the trampoline has to land far away and a relay near the target carries the
@@ -645,10 +680,12 @@ void RunFarTargetCase(TestReport &report) {
     const uintptr_t reference = reinterpret_cast<uintptr_t>(&TargetSecretValue);
     const uintptr_t replacement = reinterpret_cast<uintptr_t>(&HookFar);
 
-    auto run_case = [&](const char *name, size_t distance, bool fill_window) {
-        // Slightly wider than the allocator's 64 MB window, so that window is
-        // fully interior-mapped and its edge is not mistaken for a gap.
+    auto run_case = [&](const char *name, size_t distance, Fill fill) {
+        // Slightly wider than the allocator's window, so that window is fully
+        // interior-mapped and its edge is not mistaken for a gap.
         constexpr size_t kFill = 68ull << 20;
+        constexpr size_t kReachFill = 136ull << 20;
+        const size_t fill_bytes = fill == Fill::Reach ? kReachFill : kFill;
         // Address space layouts differ per device and per app build, and a filled
         // window can land on someone else's mapping: walk outwards until one far
         // page comes with the room this case needs.
@@ -656,22 +693,24 @@ void RunFarTargetCase(TestReport &report) {
             for (uintptr_t sign : {1, 2}) {
                 size_t far_size = 0;
                 void *far = MapFarFunction(reference, distance + extra * (1ull << 30),
-                                           static_cast<int>(sign), page_size, &far_size);
+                                           static_cast<int>(sign), page_size, fill == Fill::Reach,
+                                           &far_size);
                 if (!far) continue;
                 const uintptr_t target_address = reinterpret_cast<uintptr_t>(far);
 
-                void *window_low = nullptr;
-                void *window_high = nullptr;
-                if (fill_window) {
-                    window_low = mmap(reinterpret_cast<void *>(target_address - kFill), kFill,
-                                      PROT_READ | PROT_WRITE | PROT_EXEC,
-                                      MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+                void *window_low = MAP_FAILED;
+                void *window_high = MAP_FAILED;
+                if (fill != Fill::None) {
+                    // Reserved, not committed: no memory is spent on the fill.
+                    window_low = mmap(reinterpret_cast<void *>(target_address - fill_bytes), fill_bytes,
+                                      PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE,
+                                      -1, 0);
                     window_high = mmap(reinterpret_cast<void *>(target_address + page_size),
-                                       kFill - page_size, PROT_READ | PROT_WRITE | PROT_EXEC,
+                                       fill_bytes - page_size, PROT_NONE,
                                        MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
                     if (window_low == MAP_FAILED || window_high == MAP_FAILED) {
-                        if (window_low != MAP_FAILED) munmap(window_low, kFill);
-                        if (window_high != MAP_FAILED) munmap(window_high, kFill - page_size);
+                        if (window_low != MAP_FAILED) munmap(window_low, fill_bytes);
+                        if (window_high != MAP_FAILED) munmap(window_high, fill_bytes - page_size);
                         munmap(far, far_size);
                         continue;  // crowded spot: try another one
                     }
@@ -688,20 +727,22 @@ void RunFarTargetCase(TestReport &report) {
                 const int hooked = rc == HOOK_OK ? target() : -1;
                 const int rc_unhook = rc == HOOK_OK ? HookUninstall(far) : rc;
                 const int restored = target();
-                if (window_low != MAP_FAILED) munmap(window_low, kFill);
-                if (window_high != MAP_FAILED) munmap(window_high, kFill - page_size);
+                if (window_low != MAP_FAILED) munmap(window_low, fill_bytes);
+                if (window_high != MAP_FAILED) munmap(window_high, fill_bytes - page_size);
                 munmap(far, far_size);
 
-                // In the filled-window case the trampoline cannot be within 64 MB:
-                // the reach tier has to have placed it, which is what the fill is for.
+                // Where the trampoline had to end up: beyond 64 MB when that window
+                // is filled, beyond the reach of a branch when the whole reach is.
                 const int64_t trampoline_distance =
                     g_orig_far
                         ? std::abs(static_cast<int64_t>(
                                        reinterpret_cast<uintptr_t>(g_orig_far)) -
                                    static_cast<int64_t>(target_address))
                         : -1;
-                const bool placement_checked =
-                    !fill_window || trampoline_distance > static_cast<int64_t>(64ull << 20);
+                const int64_t must_exceed = fill == Fill::Reach ? static_cast<int64_t>(kReachFill - (2ull << 20))
+                                      : fill == Fill::Window ? static_cast<int64_t>(64ull << 20)
+                                                             : -1;
+                const bool placement_checked = trampoline_distance > must_exceed;
                 report.Check(name,
                              out_of_range && placement_checked && rc == HOOK_OK && before == 7 &&
                                  hooked == 107 && rc_unhook == HOOK_OK && restored == 7,
@@ -747,8 +788,9 @@ void RunFarTargetCase(TestReport &report) {
                          std::to_string(int(code.valid)) + " words=" + words);
     }
 
-    run_case("far target (jump stub)", 1ull << 30, false);
-    run_case("far target with no gap within 64 MB", 2ull << 30, true);
+    run_case("far target (jump stub)", 1ull << 30, Fill::None);
+    run_case("far target with no gap within 64 MB", 2ull << 30, Fill::Window);
+    run_case("far target with no page within branch reach (code cave)", 3ull << 30, Fill::Reach);
 }
 
 void RunStressCase(TestReport &report) {

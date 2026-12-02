@@ -9,6 +9,8 @@ struct MemoryRegion {
     bool readable;
     bool writable;
     bool executable;
+    // Backed by a file (any path on the line, memfd included) rather than anonymous memory.
+    bool file_backed;
 };
 
 // Snapshot of /proc/self/maps, in address order. Returns false if unreadable.

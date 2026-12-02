@@ -936,6 +936,36 @@ bool ForgetHooked(JNIEnv *env, jobject target_method, HookRecord &record) {
     return backup_method;
 }
 
+// 公开 API：反射方法或构造函数的 access flags（ART 的 kAcc* 位）。
+[[maybe_unused]] uint32_t GetAccessFlags(JNIEnv *env, jobject method) {
+    if (!method || !JNI_IsInstanceOf(env, method, executable)) return 0;
+    auto *art_method = ArtMethod::FromReflectedMethod(env, method);
+    return art_method ? art_method->GetAccessFlags() : 0;
+}
+
+// 公开 API：方法的 shorty，ART 存的格式：返回类型在前，每个参数一个字母，引用一律 L。
+// 这样调用方（比如读 shorty 去 hook 的引擎）不必再走 Java 反射。
+[[maybe_unused]] std::string_view GetShorty(JNIEnv *env, jobject method) {
+    if (!method || !JNI_IsInstanceOf(env, method, executable) || !ArtMethod::HasGetMethodShorty()) {
+        return {};
+    }
+    const char *shorty = ArtMethod::GetMethodShorty(env, method);
+    return shorty ? std::string_view(shorty) : std::string_view();
+}
+
+// 公开 API："点分类名#方法名"，和堆栈里的写法一致；构造函数的方法名是 <init>。
+[[maybe_unused]] std::string DescribeMethod(JNIEnv *env, jobject method) {
+    if (!method || !JNI_IsInstanceOf(env, method, executable)) return {};
+    auto *art_method = ArtMethod::FromReflectedMethod(env, method);
+    if (!art_method) return {};
+    std::string pretty = art_method->PrettyMethod(false);  // "dotted.Class.method"
+    if (pretty.empty() || pretty == "null sym") return {};
+    const size_t dot = pretty.rfind('.');
+    if (dot == std::string::npos) return {};
+    pretty[dot] = '#';
+    return pretty;
+}
+
 // 公开 API：反射对象（Method / Constructor，或 HookNative 返回的备份）背后的 ArtMethod 指针
 [[maybe_unused]] void *GetArtMethod(JNIEnv *env, jobject method) {
     if (!method || !JNI_IsInstanceOf(env, method, executable)) return nullptr;

@@ -24,6 +24,21 @@ namespace {
 
 constexpr jint kModifierStatic = 0x0008;
 constexpr jint kModifierNative = 0x0100;
+constexpr uint32_t kAccConstructor = 0x00010000;
+
+// One character per parameter after the return type: Z B C S I J F D L or [.
+bool PlausibleShorty(std::string_view shorty) {
+    if (shorty.empty() || shorty.size() - 1 > 40) return false;
+    for (size_t i = 0; i < shorty.size(); i++) {
+        const char type = shorty[i];
+        if (type == 'V') {
+            if (i != 0) return false;
+            continue;
+        }
+        if (!strchr("ZBCSIJFDL[", type)) return false;
+    }
+    return true;
+}
 
 JavaVM *g_vm = nullptr;
 HookBridge::Options g_options;
@@ -349,6 +364,22 @@ void ThrowRuntimeException(JNIEnv *env, const char *message) {
 }
 
 bool ReadMethod(JNIEnv *env, jobject method, MethodInfo &info) {
+    // Straight from the ArtMethod when the runtime has the symbols: no Java code runs, so a
+    // hook can be put on a method whose fellows were never invoked in this process.
+    if (const std::string_view shorty = lsplant::GetShorty(env, method); PlausibleShorty(shorty)) {
+        std::string key = lsplant::DescribeMethod(env, method);
+        if (!key.empty() && key.find('#') != std::string::npos) {
+            const uint32_t flags = lsplant::GetAccessFlags(env, method);
+            info.shorty.assign(shorty);
+            info.key = std::move(key);
+            info.is_static = (flags & kModifierStatic) != 0;
+            info.is_native = (flags & kModifierNative) != 0;
+            info.is_constructor = (flags & kAccConstructor) != 0;
+            return true;
+        }
+    }
+
+    // Reflection, for runtimes without those symbols.
     if (!g_reflect.Complete() || !g_cache.executable_get_modifiers) return false;
     const jint modifiers = env->CallIntMethod(method, g_cache.executable_get_modifiers);
     info.is_static = (modifiers & kModifierStatic) != 0;

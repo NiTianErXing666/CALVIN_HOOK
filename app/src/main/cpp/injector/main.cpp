@@ -24,6 +24,8 @@ namespace {
 
 constexpr int kCallTimeoutMs = 15000;
 constexpr int kAttachTimeoutMs = 5000;
+// The argument string is parked on the hijacked thread's stack, under the 8 KB reserved for calls.
+constexpr size_t kMaxArgBytes = 4096;
 
 struct Options {
     pid_t pid = 0;
@@ -35,6 +37,7 @@ struct Options {
     int delay_ms = 500;
     std::string lib = "/data/local/tmp/libhook.so";
     std::string entry = "hook_agent_main";
+    std::string arg;
     bool direct = false;
     bool list = false;
     bool verbose = false;
@@ -83,6 +86,7 @@ void Usage() {
         "payload\n"
         "  -l, --lib PATH        library to load (default /data/local/tmp/libhook.so)\n"
         "  -e, --entry SYMBOL    export to call once loaded (default hook_agent_main, \"-\" for none)\n"
+        "  -A, --arg STRING      passed to the entry as its first argument, a const char * (max 4096 bytes)\n"
         "  -d, --direct          plain dlopen(PATH) instead of memfd + android_dlopen_ext\n"
         "other\n"
         "  -s, --ps              list processes and exit\n"
@@ -315,7 +319,7 @@ bool Inject(pid_t pid, const Options &opt) {
     // The public dlopen/dlsym are not in any ELF's symbol table: libc only references them and
     // the linker hands them out at run time. Its own exports carry the __loader_ prefix and take
     // one extra argument, the caller address (null = default namespace).
-    const uint64_t linker = remote::ModuleBase(pid, "linker64");
+    const uint64_t linker = remote::CodeBase(pid, "linker64", "__loader_android_dlopen_ext");
     if (!linker) {
         Error("pid %d: linker64 is not mapped", pid);
         return false;
@@ -328,7 +332,7 @@ bool Inject(pid_t pid, const Options &opt) {
     uint64_t mmap = 0;
     uint64_t write_function = 0;
     uint64_t munmap = 0;
-    if (const uint64_t libc = remote::ModuleBase(pid, "libc.so")) {
+    if (const uint64_t libc = remote::CodeBase(pid, "libc.so", "write")) {
         memfd_create = remote::Symbol(pid, libc, "memfd_create");
         mmap = remote::Symbol(pid, libc, "mmap");
         write_function = remote::Symbol(pid, libc, "write");
@@ -351,11 +355,16 @@ bool Inject(pid_t pid, const Options &opt) {
     }
     bool ok = false;
     uint64_t handle = 0;
-    const uint64_t entry_args[8] = {};
+    uint64_t entry_args[8] = {};
     const std::string soname = BaseName(opt.lib);
     do {
+        if (opt.arg.size() > kMaxArgBytes) {
+            Error("--arg is %zu bytes, the limit is %zu", opt.arg.size(), kMaxArgBytes);
+            break;
+        }
         if (via_fd) {
-            const uint64_t memfd_name = Push(pid, thread, "hook", 5);
+            // Named after the payload so that /proc/<pid>/maps shows what was loaded.
+            const uint64_t memfd_name = Push(pid, thread, soname.c_str(), soname.size() + 1);
             uint64_t fd = 0;
             if (!memfd_name) break;
             const uint64_t memfd_args[8] = {memfd_name, 0};
@@ -406,6 +415,12 @@ bool Inject(pid_t pid, const Options &opt) {
                 Error("%s does not export %s", soname.c_str(), opt.entry.c_str());
                 break;
             }
+            // An entry declared without parameters ignores the extra x0, so passing 0 or the
+            // argument is the same call for hook_agent_main.
+            if (!opt.arg.empty()) {
+                entry_args[0] = Push(pid, thread, opt.arg.c_str(), opt.arg.size() + 1);
+                if (!entry_args[0]) break;
+            }
             uint64_t result = 0;
             if (!Call(thread, entry_args, entry, result, opt.entry.c_str())) break;
             Info("%s() returned %lld", opt.entry.c_str(), static_cast<long long>(result));
@@ -436,12 +451,13 @@ int main(int argc, char **argv) {
         {"spawn", required_argument, nullptr, 'f'},    {"proc", required_argument, nullptr, kProc},
         {"all", no_argument, nullptr, 'a'},            {"wait", required_argument, nullptr, 'w'},
         {"delay", required_argument, nullptr, kDelay}, {"lib", required_argument, nullptr, 'l'},
-        {"entry", required_argument, nullptr, 'e'},    {"direct", no_argument, nullptr, 'd'},
-        {"ps", no_argument, nullptr, 's'},             {"verbose", no_argument, nullptr, 'v'},
-        {"help", no_argument, nullptr, 'h'},           {nullptr, 0, nullptr, 0},
+        {"entry", required_argument, nullptr, 'e'},    {"arg", required_argument, nullptr, 'A'},
+        {"direct", no_argument, nullptr, 'd'},         {"ps", no_argument, nullptr, 's'},
+        {"verbose", no_argument, nullptr, 'v'},        {"help", no_argument, nullptr, 'h'},
+        {nullptr, 0, nullptr, 0},
     };
     for (;;) {
-        const int c = getopt_long(argc, argv, "p:n:f:aw:l:e:dsvh", long_options, nullptr);
+        const int c = getopt_long(argc, argv, "p:n:f:aw:l:e:A:dsvh", long_options, nullptr);
         if (c < 0) break;
         switch (c) {
             case 'p': opt.pid = static_cast<pid_t>(atoi(optarg)); break;
@@ -453,6 +469,7 @@ int main(int argc, char **argv) {
             case kDelay: opt.delay_ms = std::max(0, atoi(optarg)); break;
             case 'l': opt.lib = optarg; break;
             case 'e': opt.entry = optarg; break;
+            case 'A': opt.arg = optarg; break;
             case 'd': opt.direct = true; break;
             case 's': opt.list = true; break;
             case 'v': opt.verbose = true; break;

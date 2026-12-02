@@ -1,8 +1,12 @@
 #pragma once
 
+#include <sys/types.h>
+#include <unistd.h>
+
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
+#include <unordered_set>
 #include <vector>
 
 // Pool of executable memory for trampolines and jump stubs.
@@ -21,6 +25,12 @@ public:
     // Same, anywhere in the address space that has room. A range of zero in
     // Alloc() means "anywhere" as well; this is the explicit form.
     void *AllocAnywhere(size_t size);
+
+    // A code cave: `size` zero bytes at the end of an executable, file-backed mapping within
+    // `range` of `near`, for a window too full to map even one page. Such a tail is the padding
+    // after a segment's last instruction: never executed and never read as data. The page is
+    // made writable only for the Write() into it, like any other block.
+    void *AllocInCave(size_t size, uintptr_t near, size_t range);
 
     // Copy code into a block returned by Alloc(). Pages stay executable
     // throughout, so trampolines that share the page keep running.
@@ -41,4 +51,5 @@ private:
 
     std::mutex mutex_;
     std::vector<Block> blocks_;  // guarded by mutex_
+    std::unordered_set<uintptr_t> caves_;  // mapping ends already used, guarded by mutex_
 };

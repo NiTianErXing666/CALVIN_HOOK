@@ -108,6 +108,35 @@ void *ExecMemoryAllocator::MapInGap(size_t size, uintptr_t lo, uintptr_t hi) {
     return nullptr;
 }
 
+void *ExecMemoryAllocator::AllocInCave(size_t size, uintptr_t near, size_t range) {
+    if (size == 0) return nullptr;
+    std::lock_guard lock(mutex_);
+
+    std::vector<MemoryRegion> regions;
+    if (!ReadMemoryRegions(regions)) return nullptr;
+    for (auto it = regions.rbegin(); it != regions.rend(); ++it) {
+        const MemoryRegion &mapping = *it;
+        // Only padding at the end of a mapped file counts: anonymous executable memory is
+        // usually JIT code, whose zeros are somebody's next method.
+        if (!mapping.executable || !mapping.file_backed) continue;
+        if (size > mapping.end - mapping.start) continue;
+        if (mapping.end > near + range || mapping.end - size < near - range) continue;
+        if (caves_.count(mapping.end)) continue;
+        const uintptr_t at = mapping.end - size;
+        // Executable file mappings are r-x on Android, so the padding can be read back.
+        const auto *bytes = reinterpret_cast<const uint8_t *>(at);
+        bool zeros = true;
+        for (size_t i = 0; i < size; i++) zeros &= bytes[i] == 0;
+        if (!zeros) continue;
+
+        caves_.insert(mapping.end);
+        blocks_.push_back(Block{at, size, size});
+        LOGD("ExecMemoryAllocator: %zu bytes of cave at %p", size, (void *) at);
+        return reinterpret_cast<void *>(at);
+    }
+    return nullptr;
+}
+
 bool ExecMemoryAllocator::Write(void *addr, const void *code, size_t size) {
     std::lock_guard lock(mutex_);
 

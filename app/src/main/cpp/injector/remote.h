@@ -21,6 +21,15 @@ bool Write(pid_t pid, uint64_t address, const void *buffer, size_t size);
 // Lowest mapping of the module whose file name equals `soname`; 0 when it is not loaded.
 uint64_t ModuleBase(pid_t pid, const char *soname);
 
+// The load base under which `probe` resolves to executable code. A file can be mapped more
+// than once: system_server keeps a read-only copy of linker64 beside the loaded one, and a
+// symbol resolved against that copy points into non-executable pages. Every mapping that
+// starts at file offset 0 is tried; 0 when none fits.
+uint64_t CodeBase(pid_t pid, const char *soname, const char *probe);
+
+// True when `address` lies in a mapping with execute permission.
+bool IsExecutable(pid_t pid, uint64_t address);
+
 // Address of a dynamic symbol exported by the module at `base`; 0 when there is none.
 uint64_t Symbol(pid_t pid, uint64_t base, const char *name);
 

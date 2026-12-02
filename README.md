@@ -138,7 +138,7 @@ void *getpid_addr = HookResolveSymbol("libc.so", "getpid");
 
 - **目标处只覆盖一条指令。** 入口被替换成一条 `B`：replacement 在 ±128MB 内直接跳过去，否则跳到目标附近的跳转桩（`LDR X17, =replace ; BR X17 ; .quad replace`）。单条 32 位写入天然原子；入口之后的字面量池、跳转表永远不会被覆盖。
 - **跳板**（原函数）= 重定位后的第一条指令 + 一条直接 `B` 回到 `target+4`。跳板优先分配在目标 64MB 以内，回跳永远是直接分支：不破坏寄存器，也不会经间接分支落进 BTI 保护的页面中间。
-- **跳板放不下 64MB 内时按三级退让**：① 目标 64MB 内（常规）；② 目标 ±128MB 内（单条 `B` 还够得着，跳板自己的回跳也还在范围内，不需要任何中继）；③ 地址空间任意可执行位置 + 目标旁的接力跳板（`LDR X17, =跳板; BR X17`）接过入口的 `B`，此时跳板的回跳改绝对分支（`LDR X17, =target+4; BR X17`）。`*orig_func` 始终指向真跳板。只有整段地址空间都没有可执行空隙才会 `HOOK_ERR_ALLOC`。
+- **跳板放不下 64MB 内时按级退让**：① 目标 64MB 内（常规）；② 目标 ±128MB 内（单条 `B` 还够得着，跳板自己的回跳也还在范围内，不需要任何中继）；③ 地址空间任意可执行位置 + 目标旁的接力跳板（`LDR X17, =跳板; BR X17`）接过入口的 `B`，此时跳板的回跳改绝对分支（`LDR X17, =target+4; BR X17`）；④ 连接力跳板的那一页都映射不出来时（system_server 里 libart 周围 ±128MB 就是满的），接力跳板放进**可达范围内某个可执行映射末尾的零填充**——段最后一条指令之后的对齐填充，从不被执行、也不被当数据读；只认文件映射（匿名可执行内存多半是 JIT 代码，里面的零是别人的下一段方法）。`*orig_func` 始终指向真跳板。四级都放不下才会 `HOOK_ERR_ALLOC`。
 - **指令重定位**覆盖全部 PC 相对指令：`B`、`BL`、`B.cond`、`CBZ/CBNZ`、`TBZ/TBNZ`、`LDR literal`（W / X / LDRSW / S / D / Q，PRFM 当提示丢弃）、`ADR`、`ADRP`。`AL`/`NV` 在 A64 里都是无条件跳转，按 `B` 处理。
 - **线程安全**：注册表和内存池各有一把锁；`*orig_func` 在打补丁之前发布；卸载后跳板不回收（可能还有线程在里面执行）。
 - **权限**：改代码时只临时给页面加 W 位（全程保持可执行），写完恢复成 maps 里原来的保护。
@@ -156,6 +156,8 @@ void *getpid_addr = HookResolveSymbol("libc.so", "getpid");
 跳板按 shorty 生成并缓存：把 JNI ABI 的参数（`x0` = JNIEnv、`x1` = this、整型/引用 `x2–x7`、浮点 `d0–d7`、其余走栈）打包成 `jvalue[]`，交给 C++ 分派；返回值按类型放回 `x0` / `d0`。全程不装箱。
 
 LSPlant 对 libart 的那十几个 hook 全部复用，只替换了"生成 dex hooker 类"那一步。
+
+装 hook 时方法的 shorty、静态/构造函数这些信息直接从 `ArtMethod` 读（`lsplant::GetShorty / GetAccessFlags / DescribeMethod`），不走 Java 反射：装 hook 的过程中不会调用任何 Java 方法，哪怕它就是正在被 hook 的 `getModifiers`。运行时缺这几个符号时才退回反射。
 
 **卸载为什么是两步的。** 经 Generic JNI 进入一个 native 方法的线程，先在 runnable 状态读入口点，`artQuickGenericJniTrampoline` 把它切到 native 状态之后才读 `ArtMethod::data` 并调用。切换点可以被挂起：如果 unhook 恰在这时挂起全部线程并还原方法，线程醒来后进入的就是一个已经不 native 的方法——跳到 `data` 里打包的 code item 偏移，压进去的 JNI 帧属于非 native 方法，下一次走栈（GC、CheckJNI）就 `CHECK(IsNative())`。所以 `unhook()` 只摘回调、抹记录，方法仍然绑在引擎的入口上（此时没有回调，经它进来的调用只是跑一遍原方法）；引擎在两个 trampoline 辅助函数上做了 wrap 来数"还在跳板里的调用"，数到 0 时再在一次 suspend-all 里把 backup 整个拷回去。这一步由一个闲置线程（`HookJanitor`）在后台完成，`unhook()` 自己从不等待。期间再次 `hook()` 同一个方法只是把回调加回去。
 
@@ -330,6 +332,16 @@ adb shell am start -n com.io.hook/.MainActivity
 
 `app/build.gradle` 里固定了三样东西，保证产物只有一个 so：`ndk.abiFilters 'arm64-v8a'`、`-DANDROID_STL=c++_static`、`externalNativeBuild.cmake.version '4.1.2'`。
 
+把引擎当依赖用在别的工程里（比如自己的 payload）：引擎和 LSPlant 定义在 `app/src/main/cpp/hook_sdk.cmake` 里，包含它然后链接两个静态目标即可。`project()` 要同时开 C 和 C++（LSPlant 的 dex 构建器要 C）：
+
+```cmake
+cmake_minimum_required(VERSION 3.22)
+project(my_payload LANGUAGES C CXX)
+include(<CALVIN_HOOK>/app/src/main/cpp/hook_sdk.cmake)
+add_library(my_payload SHARED payload.cpp)
+target_link_libraries(my_payload PRIVATE hook_sdk lsplant log android dl)
+```
+
 不依赖 Gradle、只编 so：
 
 ```bash
@@ -352,7 +364,7 @@ adb logcat -d -s HookDemo:I
 
 | 套件 | 覆盖 |
 |---|---|
-| Inline hook（30 项） | 普通函数、16 参数、浮点参数、结构体返回；入口为 ADRP / CBZ / CBNZ / TBZ / B.cond / B / BL / PRFM / LDR 各宽度 literal；hook libc `getpid`；1GB 外远目标走跳转桩；±64MB 窗口占满时跳板落到 127MB（±128MB 直达）；远回跳用绝对分支；带负载 hook/unhook 500 轮；8 线程并发；错误码；符号解析 |
+| Inline hook（31 项） | 普通函数、16 参数、浮点参数、结构体返回；入口为 ADRP / CBZ / CBNZ / TBZ / B.cond / B / BL / PRFM / LDR 各宽度 literal；hook libc `getpid`；1GB 外远目标走跳转桩；±64MB 窗口占满时跳板落到 127MB（±128MB 直达）；远回跳用绝对分支；±136MB 都占满时接力跳板落在页尾零填充里、跳板落到 5GB 外；带负载 hook/unhook 500 轮；8 线程并发；错误码；符号解析 |
 | Java hook · dex 引擎（14 项） | before/after、invokeOriginal、returnConstant、hookAllMethods、hookAllConstructors、优先级、异常、hook/unhook 200 次、框架方法 |
 | Java hook · native 引擎（36 项） | 静态/实例/构造函数；15 个混合参数（整型与浮点寄存器溢出到栈）；全部返回类型；String/Object；void；异常重抛与吞掉；setThrowable；synchronized；invokeOriginal；hookAllMethods；`Method.invoke`；优先级；回调抛 C++ 异常；回调里自我 unhook；hook/unhook 100 次；`Modifier.isNative()`；原方法内和回调内的堆栈；deoptimize；实例 hook（只对自己的接收者触发、按名字、和类级 hook 共存、接收者被回收后仍可 unhook）；`setThisObject`（转给另一个对象、传 null 抛 NPE）；`thisObject` 在 before/after 里可用、`isStatic()`；参数越界读写；hook 本来就 native 的方法（原函数可达、native 标志保持、堆栈不多帧）；4 线程边调边 hook/unhook 30 轮；压测之后方法恢复成普通 Java 方法 |
 
@@ -360,9 +372,9 @@ adb logcat -d -s HookDemo:I
 
 | 设备 | 系统 | debug 包 | release 包 |
 |---|---|---|---|
-| Pixel 5 | Android 14 | 80/80 | 80/80 |
-| 云机 22041211AC (MT6895) | Android 14 / HyperOS | 80/80 | 80/80 |
-| RK3588 | Android 14 / userdebug | 80/80 | 80/80 |
+| Pixel 5 | Android 14 | 81/81 | 81/81 |
+| 云机 22041211AC (MT6895) | Android 14 / HyperOS | 81/81 | 81/81 |
+| RK3588 | Android 14 | 81/81 | 81/81 |
 
 ---
 
@@ -429,7 +441,7 @@ adb shell "run-as com.example.app sh -c 'cp /data/local/tmp/hook-inject /data/lo
 ### 工作原理
 
 1. `PTRACE_ATTACH` 主线程（tid = pid），`PTRACE_GETREGSET` 保存寄存器。
-2. 从 `/proc/<pid>/maps` 找 `libc.so` 和 `linker64`，用 `process_vm_readv` 读对方的 ELF 头、`PT_DYNAMIC`、`.dynsym`（GNU hash 走最后一条链数符号）。`dlopen / dlsym / dlerror / android_dlopen_ext` **不在任何 ELF 的符号表里**：libc 只是引用它们，由 linker 运行时给出；能找到的是 linker 自己导出的 `__loader_android_dlopen_ext / __loader_dlopen / __loader_dlsym / __loader_dlerror`，比公开版多一个 caller 地址参数，传 0 表示默认命名空间。
+2. 从 `/proc/<pid>/maps` 找 `libc.so` 和 `linker64`，用 `process_vm_readv` 读对方的 ELF 头、`PT_DYNAMIC`、`.dynsym`（GNU hash 走最后一条链数符号）。同一个文件可能被映射不止一次——system_server 里 linker64 除了真正加载的那份，还有一份别的组件映射进来的整文件只读副本，按最低地址取会把函数解析到不可执行的页上——所以每个文件偏移 0 的映射都试一遍，取探针函数落在可执行映射里的那个作为基址。`dlopen / dlsym / dlerror / android_dlopen_ext` **不在任何 ELF 的符号表里**：libc 只是引用它们，由 linker 运行时给出；能找到的是 linker 自己导出的 `__loader_android_dlopen_ext / __loader_dlopen / __loader_dlsym / __loader_dlerror`，比公开版多一个 caller 地址参数，传 0 表示默认命名空间。
 3. 远程调用：x0–x7 放参数，sp 挪到原 sp 下方 8KB（上面留作参数区），pc 指向函数，`x30 = 0` 当返回陷阱；`PTRACE_CONT` 后轮询 `waitpid`，等到 `SIGSEGV` 且 `pc == 0` 即返回，x0 是返回值；其它信号原样转发，`SIGSEGV` 但 `pc != 0` 说明目标函数里崩了。
 4. 送 payload：在目标里 `mmap` 一块内存，用 `process_vm_writev` 把 so 写进去，再让目标自己 `memfd_create(<so 的文件名>)` 并 `write` 进去（所以 `/proc/<pid>/maps` 里能看到 `memfd:libxxx.so`，可以据此判断一个进程有没有被注入过）。全程不经过文件路径；也不重开 `/proc/<pid>/fd/N`——run-as 下重开会被 SELinux 拒。
 5. `__loader_android_dlopen_ext(soname, RTLD_NOW, &extinfo, 0)`，`extinfo = { ANDROID_DLEXT_USE_LIBRARY_FD, fd }`：按 fd 加载，不检查命名空间的搜索路径。
@@ -458,7 +470,7 @@ extern "C" __attribute__((visibility("default"))) void calvin_hide_main(const ch
 | 设备 | 权限 | 结果 |
 |---|---|---|
 | RK3588（userdebug） | root | `-p` / `-n` / `-f` / `--direct` / `--ps` 都通；libprobe.so 进 launcher3、systemui；libhook.so 拉起 keyattestation 后注入，`engine started` |
-| Pixel 5（user，Magisk） | root（`sp -c`） | `-f` 拉起 deviceinfo / keyattestation 后注入 libhook.so，`engine started`；`-n` 注入 systemui 成功 |
+| Pixel 5（user，Magisk） | root（`sp -c`） | `-f` 拉起 deviceinfo / keyattestation 后注入 libhook.so，`engine started`；`-n` 注入 systemui 成功；`-n system_server` 注入 libhook.so，LSPlant 对 libart 的全部 hook 装上（靠零填充接力），`engine started`，进程存活 |
 | Pixel 5（user） | run-as 同 uid | libprobe.so 进 debug 包 com.io.hook，memfd 路线 |
 | 云机 22041211AC（user） | run-as 同 uid | 同上 |
 
@@ -475,7 +487,7 @@ extern "C" __attribute__((visibility("default"))) void calvin_hide_main(const ch
 ## 九、已知限制
 
 - 只支持 arm64。
-- inline hook 的跳板优先放目标 64MB 内；没有空隙时先退到 ±128MB（一条 `B` 直达），再退到地址空间任意可执行处 + 目标旁接力跳板。三级都放不下（整段地址空间没有可执行空隙）才会 `HOOK_ERR_ALLOC`。
+- inline hook 的跳板优先放目标 64MB 内；没有空隙时依次退到 ±128MB、任意地址 + 接力跳板、接力跳板放进可执行映射末尾的零填充。都放不下才会 `HOOK_ERR_ALLOC`。入口补丁始终是一条原子写入的 `B`，不做多条指令的内联长跳转。
 - 跳板、跳转桩和 native 引擎的 hook 状态都不回收：卸载后再次 hook 同一目标会重新分配。
 - 没有停止世界的机制。别的线程恰好从函数入口**之后**跳进被覆盖的那一条指令时会先经过 replacement——所以目标处只覆盖一条指令，把窗口压到最小。
 - `deoptimize()` 只对方法自身生效；已经把被 hook 方法内联进去的调用方，要分别 deoptimize 才会走到 hook。

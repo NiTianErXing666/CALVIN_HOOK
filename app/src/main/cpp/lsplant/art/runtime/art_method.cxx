@@ -75,6 +75,8 @@ class ArtMethod {
 
 public:
     // 获取方法的短类型签名（如 "VIL" 表示 void(int, long)），兼容 L 版和非 L 版符号
+    inline static bool HasGetMethodShorty() { return GetMethodShortyL_ || GetMethodShorty_; }
+
     inline static const char *GetMethodShorty(JNIEnv *env, jobject method) {
         if (GetMethodShortyL_) {
             return GetMethodShortyL_(env, env->FromReflectedMethod(method));

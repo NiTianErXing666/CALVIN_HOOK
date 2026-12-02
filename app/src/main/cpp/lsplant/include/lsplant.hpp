@@ -3,6 +3,7 @@
 #include <jni.h>
 
 #include <functional>
+#include <string>
 #include <string_view>
 
 /// \namespace lsplant
@@ -194,6 +195,21 @@ struct InitInfo {
 [[nodiscard, maybe_unused, gnu::visibility("default")]] bool RestoreNativeHook(
     JNIEnv *env, jobject target_method, void *backup, uint32_t original_flags,
     const std::function<bool()> &safe);
+
+/// \brief Access flags (ART's kAcc* bits) of the method behind a reflected method or
+/// constructor. 0 when `method` is not a java.lang.reflect.Executable.
+[[nodiscard, maybe_unused, gnu::visibility("default")]] uint32_t GetAccessFlags(JNIEnv *env,
+                                                                               jobject method);
+
+/// \brief The shorty as ART stores it: the return type first, then one letter per parameter,
+/// with L for every kind of reference. Empty when the runtime lacks the needed symbols.
+[[nodiscard, maybe_unused, gnu::visibility("default")]] std::string_view GetShorty(JNIEnv *env,
+                                                                                 jobject method);
+
+/// \brief "dotted.Class#method", the way stack traces name it ("<init>" for constructors).
+/// Empty when the runtime lacks the needed symbols.
+[[nodiscard, maybe_unused, gnu::visibility("default")]] std::string DescribeMethod(JNIEnv *env,
+                                                                                 jobject method);
 
 /// \brief The ArtMethod pointer behind a reflected method or constructor.
 /// \return null if \p method is not a java.lang.reflect.Executable.

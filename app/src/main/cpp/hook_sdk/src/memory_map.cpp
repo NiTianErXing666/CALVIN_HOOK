@@ -13,7 +13,9 @@ ReadResult ReadRegion(FILE *fp, MemoryRegion &region) {
 
     unsigned long start = 0, end = 0;
     char perms[5] = {};
-    if (sscanf(line, "%lx-%lx %4s", &start, &end, perms) != 3) return ReadResult::Skipped;
+    int name_offset = 0;
+    if (sscanf(line, "%lx-%lx %4s %*x %*x:%*x %*u %n", &start, &end, perms, &name_offset) != 3)
+        return ReadResult::Skipped;
     if (end <= start) return ReadResult::Skipped;
 
     region.start = static_cast<uintptr_t>(start);
@@ -21,6 +23,8 @@ ReadResult ReadRegion(FILE *fp, MemoryRegion &region) {
     region.readable = perms[0] == 'r';
     region.writable = perms[1] == 'w';
     region.executable = perms[2] == 'x';
+    const char *name = line + name_offset;
+    region.file_backed = name[0] != '\0' && name[0] != '\n';
     return ReadResult::Region;
 }
 

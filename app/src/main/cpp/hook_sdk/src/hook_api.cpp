@@ -31,6 +31,14 @@ constexpr size_t kStubRange = static_cast<size_t>(arm64::kBRange) - 65536;
 constexpr size_t kReachRange = kStubRange;
 constexpr size_t kRelayRange = kStubRange;
 
+// Room for a jump within B reach of `target`: a mapped page, or the zero padding at the
+// end of an executable mapping when the window is too full for even one page.
+void *PlaceWithinReach(ExecMemoryAllocator &allocator, size_t size, uintptr_t target,
+                       size_t range) {
+    if (void *place = allocator.Alloc(size, target, range)) return place;
+    return allocator.AllocInCave(size, target, range);
+}
+
 // B from `from` to `to`, or 0 when out of reach.
 uint32_t TryEncodeB(uintptr_t from, uintptr_t to) {
     const int64_t offset = static_cast<int64_t>(to) - static_cast<int64_t>(from);
@@ -78,7 +86,7 @@ int HookInstall(void *target, void *replace, void **orig_func) {
             LOGE("HookInstall: no executable memory anywhere for %p", target);
             return HOOK_ERR_ALLOC;
         }
-        relay = allocator.Alloc(kRelaySize, src, kRelayRange);
+        relay = PlaceWithinReach(allocator, kRelaySize, src, kRelayRange);
         if (!relay) {
             LOGE("HookInstall: no room for a relay near %p either", target);
             return HOOK_ERR_ALLOC;
@@ -104,7 +112,7 @@ int HookInstall(void *target, void *replace, void **orig_func) {
         void *stub = relay;
         if (!stub) {
             const std::vector<uint8_t> stub_code = arm64::BuildAbsoluteJump(dst);
-            stub = allocator.Alloc(stub_code.size(), src, kStubRange);
+            stub = PlaceWithinReach(allocator, stub_code.size(), src, kStubRange);
             if (!stub) {
                 LOGE("HookInstall: no room for a jump stub near %p", target);
                 return HOOK_ERR_ALLOC;

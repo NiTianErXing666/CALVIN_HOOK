@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <string>
 #include <vector>
 
 namespace remote {
@@ -97,35 +98,92 @@ bool Write(pid_t pid, uint64_t address, const void *buffer, size_t size) {
     return MemTransfer(pid, address, const_cast<void *>(buffer), size, true);
 }
 
-uint64_t ModuleBase(pid_t pid, const char *soname) {
+namespace {
+
+struct Mapping {
+    uint64_t start;
+    uint64_t end;
+    uint64_t offset;
+    bool executable;
+    std::string leaf;  // file name without directories, empty for anonymous memory
+};
+
+// /proc/<pid>/maps, in address order. False when it cannot be read.
+bool ReadMaps(pid_t pid, std::vector<Mapping> &out) {
     char path[64];
     snprintf(path, sizeof path, "/proc/%d/maps", pid);
     FILE *file = fopen(path, "r");
     if (!file) {
         V("cannot open %s", path);
-        return 0;
+        return false;
     }
     char line[PATH_MAX];
-    uint64_t base = 0;
     while (fgets(line, sizeof line, file)) {
         uint64_t start = 0;
         uint64_t end = 0;
+        uint64_t offset = 0;
         char perms[5]{};
         int name_offset = 0;
-        if (sscanf(line, "%lx-%lx %4s %*x %*x:%*x %*u %n", &start, &end, perms, &name_offset) < 3)
+        if (sscanf(line, "%lx-%lx %4s %lx %*x:%*x %*u %n", &start, &end, perms, &offset,
+                   &name_offset) < 4)
             continue;
         char *name = line + name_offset;
         name[strcspn(name, "\n")] = '\0';
         const char *slash = strrchr(name, '/');
-        const char *leaf = slash ? slash + 1 : name;
-        if (strcmp(leaf, soname) == 0) {
-            base = start;
-            break;
+        Mapping mapping{start, end, offset, perms[2] == 'x', slash ? slash + 1 : name};
+        if (out.empty() || out.back().start != start || out.back().offset != offset) {
+            out.push_back(std::move(mapping));
         }
     }
     fclose(file);
-    V("%s in pid %d: base 0x%llx", soname, pid, (unsigned long long)base);
-    return base;
+    return true;
+}
+
+}  // namespace
+
+uint64_t ModuleBase(pid_t pid, const char *soname) {
+    std::vector<Mapping> maps;
+    if (!ReadMaps(pid, maps)) return 0;
+    for (const auto &mapping : maps) {
+        if (mapping.leaf == soname) {
+            V("%s in pid %d: base 0x%llx", soname, pid,
+              static_cast<unsigned long long>(mapping.start));
+            return mapping.start;
+        }
+    }
+    V("%s in pid %d: not mapped", soname, pid);
+    return 0;
+}
+
+uint64_t CodeBase(pid_t pid, const char *soname, const char *probe) {
+    std::vector<Mapping> maps;
+    if (!ReadMaps(pid, maps)) return 0;
+    for (const auto &mapping : maps) {
+        // A load base starts with the ELF header, which is what file offset 0 holds;
+        // the other mappings of the same file sit at higher offsets.
+        if (mapping.leaf != soname || mapping.offset != 0) continue;
+        const uint64_t symbol = Symbol(pid, mapping.start, probe);
+        if (symbol && IsExecutable(pid, symbol)) {
+            V("%s in pid %d: code base 0x%llx (%s at 0x%llx)", soname, pid,
+              static_cast<unsigned long long>(mapping.start), probe,
+              static_cast<unsigned long long>(symbol));
+            return mapping.start;
+        }
+        V("%s in pid %d: 0x%llx is not where the code is", soname, pid,
+          static_cast<unsigned long long>(mapping.start));
+    }
+    return 0;
+}
+
+bool IsExecutable(pid_t pid, uint64_t address) {
+    std::vector<Mapping> maps;
+    if (!ReadMaps(pid, maps)) return false;
+    const auto it = std::upper_bound(
+        maps.begin(), maps.end(), address,
+        [](uint64_t value, const Mapping &mapping) { return value < mapping.start; });
+    if (it == maps.begin()) return false;
+    const Mapping &mapping = *(it - 1);
+    return address < mapping.end && mapping.executable;
 }
 
 void SetVerbose(bool on) { g_verbose = on; }
@@ -200,6 +258,8 @@ uint64_t Symbol(pid_t pid, uint64_t base, const char *name) {
     return 0;
 }
 
+const char *DescribeSignal(const siginfo_t *info);
+
 Thread::~Thread() { Detach(); }
 
 bool Thread::GetRegs(user_pt_regs &regs) {
@@ -210,6 +270,20 @@ bool Thread::GetRegs(user_pt_regs &regs) {
 bool Thread::SetRegs(const user_pt_regs &regs) {
     iovec io{const_cast<user_pt_regs *>(&regs), sizeof regs};
     return ptrace(PTRACE_SETREGSET, tid_, reinterpret_cast<void *>(NT_PRSTATUS), &io) == 0;
+}
+
+const char *DescribeSignal(const siginfo_t *info) {
+    switch (info->si_signo) {
+        case SIGSEGV:
+            switch (info->si_code) {
+                case SEGV_MAPERR: return "address not mapped";
+                case SEGV_ACCERR: return "page permissions";
+                default: return "unknown";
+            }
+        case SIGBUS: return "bus error";
+        case SIGILL: return "illegal instruction";
+        default: return "signal";
+    }
 }
 
 void Thread::Fail(const char *what) const {
@@ -251,6 +325,10 @@ bool Thread::Attach(int timeout_ms) {
         ptrace(PTRACE_DETACH, tid_, 0, 0);
         return false;
     }
+    V("tid %d stopped at pc 0x%llx (lr 0x%llx), sp 0x%llx, x0 %llx", tid_,
+      static_cast<unsigned long long>(saved_.pc), static_cast<unsigned long long>(saved_.regs[30]),
+      static_cast<unsigned long long>(saved_.sp),
+      static_cast<unsigned long long>(saved_.regs[0]));
     // The callee builds its frames below call_sp_; our data sits above them, under the saved sp.
     call_sp_ = (saved_.sp - 8192) & ~uint64_t(0xf);
     scratch_top_ = saved_.sp - 16;
@@ -279,8 +357,29 @@ bool Thread::WaitReturn(int timeout_ms, uint64_t &result) {
                         result = regs.regs[0];
                         return true;
                     }
-                    fprintf(stderr, "[-] tid %d: crashed inside the remote call (pc 0x%llx)\n", tid_,
-                            static_cast<unsigned long long>(regs.pc));
+                    // What the kernel says about it, and where the thread was: a fault on
+                    // the stack shows up as an address near sp, a bad pointer as the
+                    // register that held it.
+                    siginfo_t info{};
+                    const bool have_info = ptrace(PTRACE_GETSIGINFO, tid_, nullptr, &info) == 0;
+                    fprintf(stderr,
+                            "[-] tid %d: %s inside the remote call at pc 0x%llx (%s), fault address 0x%llx"
+                            " [signo %d code %d]\n",
+                            tid_, strsignal(signal), static_cast<unsigned long long>(regs.pc),
+                            have_info ? DescribeSignal(&info) : "no siginfo",
+                            have_info ? static_cast<unsigned long long>(
+                                            reinterpret_cast<uintptr_t>(info.si_addr))
+                                      : 0ull,
+                            have_info ? info.si_signo : -1, have_info ? info.si_code : -1);
+                    fprintf(stderr,
+                            "[-] tid %d: sp 0x%llx lr 0x%llx x0-x3 %llx %llx %llx %llx, call sp 0x%llx\n",
+                            tid_, static_cast<unsigned long long>(regs.sp),
+                            static_cast<unsigned long long>(regs.regs[30]),
+                            static_cast<unsigned long long>(regs.regs[0]),
+                            static_cast<unsigned long long>(regs.regs[1]),
+                            static_cast<unsigned long long>(regs.regs[2]),
+                            static_cast<unsigned long long>(regs.regs[3]),
+                            static_cast<unsigned long long>(call_sp_));
                     return false;
                 }
                 // Stops caused by us are resumed silently; real signals keep going to the thread.
