@@ -1,0 +1,6 @@
+.build-device/
+.build-test/
+.build-host/
+test/jni/*.class
+test/jni/libjniprobe.so
+test/app/.build/*.idsig

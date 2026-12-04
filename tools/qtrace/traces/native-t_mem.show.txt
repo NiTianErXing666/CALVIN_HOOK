@@ -1,0 +1,11 @@
+meta  v=1 
+insn  n=1 pc=0x725270a000 sym=orig(t_mem)+0x0 asm=	mov	x8, x0 chg={"x8":["0x570452ebbf56c88e","0x7fe624d454"]} 
+insn  n=2 pc=0x725270a004 sym=orig(t_mem)+0x4 asm=	b	#0x3fff990 
+insn  n=3 pc=0x7256709994 sym=t_mem+0x4 asm=	ldr	w0, [x0] chg={"x0":["0x7fe624d454","0x5"]} 
+mem   n=3 op=r addr=0x7fe624d454 sz=4 val=0x5 
+insn  n=4 pc=0x7256709998 sym=t_mem+0x8 asm=	add	w9, w0, #0x7 chg={"x9":["0x0","0xc"]} 
+insn  n=5 pc=0x725670999c sym=t_mem+0xc asm=	str	w9, [x8] 
+mem   n=5 op=w addr=0x7fe624d454 sz=4 val=0xc 
+insn  n=6 pc=0x72567099a0 sym=t_mem+0x10 asm=	ret ret=true 
+ret   n=6 pc=0x72567099a0 x0=0x5 q0=0x0000007fe624d3800000007fe624d420 
+end   reason=return insns=6 ret=0x5 

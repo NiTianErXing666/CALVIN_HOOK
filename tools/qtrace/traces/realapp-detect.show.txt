@@ -1,0 +1,176 @@
+# first traced call only (full 4s run: traces/realapp-detect.bin, ~70 calls, 9288 insns on call #1)
+# qtrace pid=22860 tid=22860 module=libdetect.so target=Java_com_qtrace_demo_Detect_nativeCheckEnv sig=()Ljava/lang/String;
+#1 jni 0:L=0xb400007ce8c8b610 1:L=0x7ef34966c0
+#1 0x7bc10d5000 orig(Java_com_qtrace_demo_Detect_nativeCheckEnv)+0x0  	stp	x29, x30, [sp, #-0x40]!  sp=0x7fcf1f9550->0x7fcf1f9510
+#1 mem w 0x7fcf1f9510 sz=8 val=0x7fcf1f9650
+#1 mem w 0x7fcf1f9518 sz=8 val=0x7c458f1e34
+#2 0x7bc10d5004 orig(Java_com_qtrace_demo_Detect_nativeCheckEnv)+0x4  	b	#0x3fff780
+#3 0x7bc50d4784 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x4  	str	x28, [sp, #0x10]
+#3 mem w 0x7fcf1f9520 sz=8 val=0x0
+#4 0x7bc50d4788 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x8  	stp	x22, x21, [sp, #0x20]
+#4 mem w 0x7fcf1f9530 sz=8 val=0x0
+#4 mem w 0x7fcf1f9538 sz=8 val=0x0
+#5 0x7bc50d478c Java_com_qtrace_demo_Detect_nativeCheckEnv+0xc  	stp	x20, x19, [sp, #0x30]
+#5 mem w 0x7fcf1f9540 sz=8 val=0x0
+#5 mem w 0x7fcf1f9548 sz=8 val=0x0
+#6 0x7bc50d4790 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x10  	mov	x29, sp  x29=0x7fcf1f9650->0x7fcf1f9510
+#7 0x7bc50d4794 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x14  	sub	sp, sp, #0x2, lsl #12  sp=0x7fcf1f9510->0x7fcf1f7510
+#8 0x7bc50d4798 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x18  	sub	sp, sp, #0x500  sp=0x7fcf1f7510->0x7fcf1f7010
+#9 0x7bc50d479c Java_com_qtrace_demo_Detect_nativeCheckEnv+0x1c  	mov	x19, x0  x19=0x0->0xb400007ce8c8b610
+#10 0x7bc50d47a0 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x20  	nop
+#11 0x7bc50d47a4 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x24  	adr	x0, #-482  x0=0xb400007ce8c8b610->0x7bc50d45c2
+#12 0x7bc50d47a8 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x28  	adrp	x1, #0  x1=0x7ef34966c0->0x7bc50d4000
+#13 0x7bc50d47ac Java_com_qtrace_demo_Detect_nativeCheckEnv+0x2c  	add	x1, x1, #0x607  x1=0x7bc50d4000->0x7bc50d4607
+#14 0x7bc50d47b0 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x30  	bl	#0x180  lr=0x7c458f1e34->0x7bc50d47b4
+#14 call 0x7bc50d47b0 libdetect.so+0x930 plt+0x0  args: x0=0x7bc50d45c2 x1=0x7bc50d4607 x2=0x7fcf1f8251 x3=0x7fcf1f825c x4=0x7fcf1f8410 x5=0x7fcf1f8418 x6=0xb400007d88c94740 x7=0x7fcf1f8378  x0="/proc/self/maps"
+#15 0x7bc50d4930 libdetect.so+0x930 plt+0x0  	adrp	x16, #16384  x16=0x0->0x7bc50d8000
+#16 0x7bc50d4934 libdetect.so+0x934 plt+0x0  	ldr	x17, [x16, #0xb48]  x17=0x0->0x7ef38d6150
+#16 mem r 0x7bc50d8b48 sz=8 val=0x7ef38d6150
+#17 0x7bc50d4938 libdetect.so+0x938 plt+0x0  	add	x16, x16, #0xb48  x16=0x7bc50d8000->0x7bc50d8b48
+#18 0x7bc50d493c libdetect.so+0x93c plt+0x0  	br	x17
+#19 0x7bc50d47b4 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x34  	cbz	x0, #0x34
+#20 0x7bc50d47b8 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x38  	mov	x20, x0  x20=0x0->0xb400007df8c8adb0
+#21 0x7bc50d47bc Java_com_qtrace_demo_Detect_nativeCheckEnv+0x3c  	add	x0, sp, #0x500  x0=0xb400007df8c8adb0->0x7fcf1f7510
+#22 0x7bc50d47c0 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x40  	mov	w1, #0x1  x1=0x100007df8c8adb0->0x1
+#23 0x7bc50d47c4 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x44  	mov	w2, #0x1fff  x2=0x7f06ad7ac8->0x1fff
+#24 0x7bc50d47c8 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x48  	mov	x3, x20  x3=0x0->0xb400007df8c8adb0
+#25 0x7bc50d47cc Java_com_qtrace_demo_Detect_nativeCheckEnv+0x4c  	add	x22, sp, #0x500  x22=0x0->0x7fcf1f7510
+#26 0x7bc50d47d0 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x50  	bl	#0x170  lr=0x7bc50d47b4->0x7bc50d47d4
+#26 call 0x7bc50d47d0 libdetect.so+0x940 plt+0x0  args: x0=0x7fcf1f7510 x1=0x1 x2=0x1fff x3=0xb400007df8c8adb0 x4=0x7fcf1f8410 x5=0x7fcf1f8418 x6=0xb400007d88c94740 x7=0x7fcf1f8378  x0="p=0x7bc10d5000"
+#27 0x7bc50d4940 libdetect.so+0x940 plt+0x0  	adrp	x16, #16384  x16=0x1->0x7bc50d8000
+#28 0x7bc50d4944 libdetect.so+0x944 plt+0x0  	ldr	x17, [x16, #0xb50]  x17=0x7f069d9000->0x7ef38d9aec
+#28 mem r 0x7bc50d8b50 sz=8 val=0x7ef38d9aec
+#29 0x7bc50d4948 libdetect.so+0x948 plt+0x0  	add	x16, x16, #0xb50  x16=0x7bc50d8000->0x7bc50d8b50
+#30 0x7bc50d494c libdetect.so+0x94c plt+0x0  	br	x17
+#31 0x7bc50d47d4 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x54  	mov	x21, x0  x21=0x0->0x1fff
+#32 0x7bc50d47d8 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x58  	mov	x0, x20  x0=0x1fff->0xb400007df8c8adb0
+#33 0x7bc50d47dc Java_com_qtrace_demo_Detect_nativeCheckEnv+0x5c  	bl	#0x174  lr=0x7bc50d47d4->0x7bc50d47e0
+#33 call 0x7bc50d47dc libdetect.so+0x950 plt+0x0  args: x0=0xb400007df8c8adb0 x1=0xb400007df8c8b3b8 x2=0x33 x3=0xffffffffffffffff x4=0xffffffffffffffff x5=0x7fcf1f7510 x6=0xb400007d88c94740 x7=0x7fcf1f8378
+#34 0x7bc50d4950 libdetect.so+0x950 plt+0x0  	adrp	x16, #16384  x16=0x1->0x7bc50d8000
+#35 0x7bc50d4954 libdetect.so+0x954 plt+0x0  	ldr	x17, [x16, #0xb58]  x17=0x7ef38dfa5c->0x7ef38d68a8
+#35 mem r 0x7bc50d8b58 sz=8 val=0x7ef38d68a8
+#36 0x7bc50d4958 libdetect.so+0x958 plt+0x0  	add	x16, x16, #0xb58  x16=0x7bc50d8000->0x7bc50d8b58
+#37 0x7bc50d495c libdetect.so+0x95c plt+0x0  	br	x17
+#38 0x7bc50d47e0 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x60  	strb	wzr, [x22, x21]
+#38 mem w 0x7fcf1f950f sz=1 val=0x0
+#39 0x7bc50d47e4 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x64  	tbz	w21, #0x1f, #0x8
+#40 0x7bc50d47ec Java_com_qtrace_demo_Detect_nativeCheckEnv+0x6c  	adrp	x0, #0  x0=0x0->0x7bc50d4000
+#41 0x7bc50d47f0 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x70  	add	x0, x0, #0x5b0  x0=0x7bc50d4000->0x7bc50d45b0
+#42 0x7bc50d47f4 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x74  	adrp	x1, #0  x1=0xb400007df8c8b3b8->0x7bc50d4000
+#43 0x7bc50d47f8 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x78  	add	x1, x1, #0x607  x1=0x7bc50d4000->0x7bc50d4607
+#44 0x7bc50d47fc Java_com_qtrace_demo_Detect_nativeCheckEnv+0x7c  	bl	#0x134  lr=0x7bc50d47e0->0x7bc50d4800
+#44 call 0x7bc50d47fc libdetect.so+0x930 plt+0x0  args: x0=0x7bc50d45b0 x1=0x7bc50d4607 x2=0x7ef38f9904 x3=0x7fcf1f6f98 x4=0x400 x5=0x7fcf1f7510 x6=0xb400007d88c94740 x7=0x7fcf1f8378  x0="/proc/self/status"
+#45 0x7bc50d4930 libdetect.so+0x930 plt+0x0  	adrp	x16, #16384  x16=0x1->0x7bc50d8000
+#46 0x7bc50d4934 libdetect.so+0x934 plt+0x0  	ldr	x17, [x16, #0xb48]  x17=0x7ef38dfa5c->0x7ef38d6150
+#46 mem r 0x7bc50d8b48 sz=8 val=0x7ef38d6150
+#47 0x7bc50d4938 libdetect.so+0x938 plt+0x0  	add	x16, x16, #0xb48  x16=0x7bc50d8000->0x7bc50d8b48
+#48 0x7bc50d493c libdetect.so+0x93c plt+0x0  	br	x17
+#49 0x7bc50d4800 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x80  	cbz	x0, #0x34
+#50 0x7bc50d4804 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x84  	mov	x20, x0
+#51 0x7bc50d4808 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x88  	add	x0, sp, #0x100  x0=0xb400007df8c8adb0->0x7fcf1f7110
+#52 0x7bc50d480c Java_com_qtrace_demo_Detect_nativeCheckEnv+0x8c  	mov	w1, #0x1  x1=0x100007df8c8adb0->0x1
+#53 0x7bc50d4810 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x90  	mov	w2, #0x3ff  x2=0x7f06ad7ac8->0x3ff
+#54 0x7bc50d4814 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x94  	mov	x3, x20  x3=0x0->0xb400007df8c8adb0
+#55 0x7bc50d4818 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x98  	add	x22, sp, #0x100  x22=0x7fcf1f7510->0x7fcf1f7110
+#56 0x7bc50d481c Java_com_qtrace_demo_Detect_nativeCheckEnv+0x9c  	bl	#0x124  lr=0x7bc50d4800->0x7bc50d4820
+#56 call 0x7bc50d481c libdetect.so+0x940 plt+0x0  args: x0=0x7fcf1f7110 x1=0x1 x2=0x3ff x3=0xb400007df8c8adb0 x4=0x400 x5=0x7fcf1f7510 x6=0xb400007d88c94740 x7=0x7fcf1f8378
+#57 0x7bc50d4940 libdetect.so+0x940 plt+0x0  	adrp	x16, #16384  x16=0x1->0x7bc50d8000
+#58 0x7bc50d4944 libdetect.so+0x944 plt+0x0  	ldr	x17, [x16, #0xb50]  x17=0x7f069d9000->0x7ef38d9aec
+#58 mem r 0x7bc50d8b50 sz=8 val=0x7ef38d9aec
+#59 0x7bc50d4948 libdetect.so+0x948 plt+0x0  	add	x16, x16, #0xb50  x16=0x7bc50d8000->0x7bc50d8b50
+#60 0x7bc50d494c libdetect.so+0x94c plt+0x0  	br	x17
+#61 0x7bc50d4820 Java_com_qtrace_demo_Detect_nativeCheckEnv+0xa0  	mov	x21, x0  x21=0x1fff->0x3e6
+#62 0x7bc50d4824 Java_com_qtrace_demo_Detect_nativeCheckEnv+0xa4  	mov	x0, x20  x0=0x3e6->0xb400007df8c8adb0
+#63 0x7bc50d4828 Java_com_qtrace_demo_Detect_nativeCheckEnv+0xa8  	bl	#0x128  lr=0x7bc50d4820->0x7bc50d482c
+#63 call 0x7bc50d4828 libdetect.so+0x950 plt+0x0  args: x0=0xb400007df8c8adb0 x1=0xb400007df8c8b3b8 x2=0x400 x3=0xffffffffffffffff x4=0xffffffffffffffff x5=0x7fcf1f74f6 x6=0xb400007d88c94740 x7=0x7fcf1f8378
+#64 0x7bc50d4950 libdetect.so+0x950 plt+0x0  	adrp	x16, #16384  x16=0x1->0x7bc50d8000
+#65 0x7bc50d4954 libdetect.so+0x954 plt+0x0  	ldr	x17, [x16, #0xb58]  x17=0x7ef38dfa5c->0x7ef38d68a8
+#65 mem r 0x7bc50d8b58 sz=8 val=0x7ef38d68a8
+#66 0x7bc50d4958 libdetect.so+0x958 plt+0x0  	add	x16, x16, #0xb58  x16=0x7bc50d8000->0x7bc50d8b58
+#67 0x7bc50d495c libdetect.so+0x95c plt+0x0  	br	x17
+#68 0x7bc50d482c Java_com_qtrace_demo_Detect_nativeCheckEnv+0xac  	strb	wzr, [x22, x21]
+#68 mem w 0x7fcf1f74f6 sz=1 val=0x0
+#69 0x7bc50d4830 Java_com_qtrace_demo_Detect_nativeCheckEnv+0xb0  	tbz	w21, #0x1f, #0x8
+#70 0x7bc50d4838 Java_com_qtrace_demo_Detect_nativeCheckEnv+0xb8  	adrp	x1, #0  x1=0xb400007df8c8b3b8->0x7bc50d4000
+#71 0x7bc50d483c Java_com_qtrace_demo_Detect_nativeCheckEnv+0xbc  	add	x1, x1, #0x5fa  x1=0x7bc50d4000->0x7bc50d45fa
+#72 0x7bc50d4840 Java_com_qtrace_demo_Detect_nativeCheckEnv+0xc0  	add	x0, sp, #0x500  x0=0x0->0x7fcf1f7510
+#73 0x7bc50d4844 Java_com_qtrace_demo_Detect_nativeCheckEnv+0xc4  	bl	#0x11c  lr=0x7bc50d482c->0x7bc50d4848
+#73 call 0x7bc50d4844 libdetect.so+0x960 plt+0x0  args: x0=0x7fcf1f7510 x1=0x7bc50d45fa x2=0x7ef38f9904 x3=0x7fcf1f6f98 x4=0x400 x5=0x7fcf1f74f6 x6=0xb400007d88c94740 x7=0x7fcf1f8378  x1="magisk"
+#74 0x7bc50d4960 libdetect.so+0x960 plt+0x0  	adrp	x16, #16384  x16=0x1->0x7bc50d8000
+#75 0x7bc50d4964 libdetect.so+0x964 plt+0x0  	ldr	x17, [x16, #0xb60]  x17=0x7ef38dfa5c->0x7ef38c1f54
+#75 mem r 0x7bc50d8b60 sz=8 val=0x7ef38c1f54
+#76 0x7bc50d4968 libdetect.so+0x968 plt+0x0  	add	x16, x16, #0xb60  x16=0x7bc50d8000->0x7bc50d8b60
+#77 0x7bc50d496c libdetect.so+0x96c plt+0x0  	br	x17
+#78 0x7bc50d4848 Java_com_qtrace_demo_Detect_nativeCheckEnv+0xc8  	mov	x20, x0  x20=0xb400007df8c8adb0->0x0
+#79 0x7bc50d484c Java_com_qtrace_demo_Detect_nativeCheckEnv+0xcc  	adrp	x1, #0  x1=0x0->0x7bc50d4000
+#80 0x7bc50d4850 Java_com_qtrace_demo_Detect_nativeCheckEnv+0xd0  	add	x1, x1, #0x601  x1=0x7bc50d4000->0x7bc50d4601
+#81 0x7bc50d4854 Java_com_qtrace_demo_Detect_nativeCheckEnv+0xd4  	add	x0, sp, #0x500  x0=0x0->0x7fcf1f7510
+#82 0x7bc50d4858 Java_com_qtrace_demo_Detect_nativeCheckEnv+0xd8  	bl	#0x108  lr=0x7bc50d4848->0x7bc50d485c
+#82 call 0x7bc50d4858 libdetect.so+0x960 plt+0x0  args: x0=0x7fcf1f7510 x1=0x7bc50d4601 x2=0x2e x3=0x7fcf1f9500 x4=0x1e x5=0x40100401 x6=0x1e x7=0x7bc50d45fe  x1="frida"  x3="0 0            "
+#83 0x7bc50d4960 libdetect.so+0x960 plt+0x0  	adrp	x16, #16384  x16=0x7ef38ed8a8->0x7bc50d8000
+#84 0x7bc50d4964 libdetect.so+0x964 plt+0x0  	ldr	x17, [x16, #0xb60]  x17=0x7ef3872740->0x7ef38c1f54
+#84 mem r 0x7bc50d8b60 sz=8 val=0x7ef38c1f54
+#85 0x7bc50d4968 libdetect.so+0x968 plt+0x0  	add	x16, x16, #0xb60  x16=0x7bc50d8000->0x7bc50d8b60
+#86 0x7bc50d496c libdetect.so+0x96c plt+0x0  	br	x17
+#87 0x7bc50d485c Java_com_qtrace_demo_Detect_nativeCheckEnv+0xdc  	mov	x21, x0  x21=0x3e6->0x0
+#88 0x7bc50d4860 Java_com_qtrace_demo_Detect_nativeCheckEnv+0xe0  	adrp	x1, #0  x1=0x0->0x7bc50d4000
+#89 0x7bc50d4864 Java_com_qtrace_demo_Detect_nativeCheckEnv+0xe4  	add	x1, x1, #0x5d2  x1=0x7bc50d4000->0x7bc50d45d2
+#90 0x7bc50d4868 Java_com_qtrace_demo_Detect_nativeCheckEnv+0xe8  	add	x0, sp, #0x100  x0=0x0->0x7fcf1f7110
+#91 0x7bc50d486c Java_com_qtrace_demo_Detect_nativeCheckEnv+0xec  	bl	#0xf4  lr=0x7bc50d485c->0x7bc50d4870
+#91 call 0x7bc50d486c libdetect.so+0x960 plt+0x0  args: x0=0x7fcf1f7110 x1=0x7bc50d45d2 x2=0x2e x3=0x7fcf1f9500 x4=0x1e x5=0x40100401 x6=0x1e x7=0x7bc50d4605  x1="TracerPid:"  x3="0 0            "
+#92 0x7bc50d4960 libdetect.so+0x960 plt+0x0  	adrp	x16, #16384  x16=0x7ef38ed8a8->0x7bc50d8000
+#93 0x7bc50d4964 libdetect.so+0x964 plt+0x0  	ldr	x17, [x16, #0xb60]  x17=0x7ef3872740->0x7ef38c1f54
+#93 mem r 0x7bc50d8b60 sz=8 val=0x7ef38c1f54
+#94 0x7bc50d4968 libdetect.so+0x968 plt+0x0  	add	x16, x16, #0xb60  x16=0x7bc50d8000->0x7bc50d8b60
+#95 0x7bc50d496c libdetect.so+0x96c plt+0x0  	br	x17
+#96 0x7bc50d4870 Java_com_qtrace_demo_Detect_nativeCheckEnv+0xf0  	cbz	x0, #0x14
+#97 0x7bc50d4874 Java_com_qtrace_demo_Detect_nativeCheckEnv+0xf4  	add	x0, x0, #0xa  x0=0x7fcf1f716f->0x7fcf1f7179
+#98 0x7bc50d4878 Java_com_qtrace_demo_Detect_nativeCheckEnv+0xf8  	bl	#0xf8  lr=0x7bc50d4870->0x7bc50d487c
+#98 call 0x7bc50d4878 libdetect.so+0x970 plt+0x0  args: x0=0x7fcf1f7179 x1=0x0 x2=0xffffffffffffffe4 x3=0x7fcf1f7180 x4=0x38 x5=0x40100401 x6=0x40 x7=0x7bc50d45db
+#99 0x7bc50d4970 libdetect.so+0x970 plt+0x0  	adrp	x16, #16384  x16=0x7ef38ed8a8->0x7bc50d8000
+#100 0x7bc50d4974 libdetect.so+0x974 plt+0x0  	ldr	x17, [x16, #0xb68]  x17=0x7ef3872740->0x7ef3889e9c
+#100 mem r 0x7bc50d8b68 sz=8 val=0x7ef3889e9c
+#101 0x7bc50d4978 libdetect.so+0x978 plt+0x0  	add	x16, x16, #0xb68  x16=0x7bc50d8000->0x7bc50d8b68
+#102 0x7bc50d497c libdetect.so+0x97c plt+0x0  	br	x17
+#103 0x7bc50d487c Java_com_qtrace_demo_Detect_nativeCheckEnv+0xfc  	mov	w5, w0  x5=0x40100401->0x0
+#104 0x7bc50d4880 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x100  	b	#0x8
+#105 0x7bc50d4888 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x108  	cmp	x21, #0x0  nzcv=0x90000000->0x60000000
+#106 0x7bc50d488c Java_com_qtrace_demo_Detect_nativeCheckEnv+0x10c  	adrp	x2, #0  x2=0xa->0x7bc50d4000
+#107 0x7bc50d4890 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x110  	add	x2, x2, #0x5dd  x2=0x7bc50d4000->0x7bc50d45dd
+#108 0x7bc50d4894 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x114  	cset	w4, ne  x4=0x38->0x0
+#109 0x7bc50d4898 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x118  	cmp	x20, #0x0
+#110 0x7bc50d489c Java_com_qtrace_demo_Detect_nativeCheckEnv+0x11c  	mov	x0, sp  x0=0x0->0x7fcf1f7010
+#111 0x7bc50d48a0 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x120  	cset	w3, ne  x3=0x7fcf1f7180->0x0
+#112 0x7bc50d48a4 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x124  	mov	w1, #0x100  x1=0x0->0x100
+#113 0x7bc50d48a8 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x128  	bl	#0xd8  lr=0x7bc50d487c->0x7bc50d48ac
+#113 call 0x7bc50d48a8 libdetect.so+0x980 plt+0x0  args: x0=0x7fcf1f7010 x1=0x100 x2=0x7bc50d45dd x3=0x0 x4=0x0 x5=0x0 x6=0x40 x7=0x7bc50d45db  x2="magisk=%d frida=%d tracer=%d"
+#114 0x7bc50d4980 libdetect.so+0x980 plt+0x0  	adrp	x16, #16384  x16=0x7bc50d8b68->0x7bc50d8000
+#115 0x7bc50d4984 libdetect.so+0x984 plt+0x0  	ldr	x17, [x16, #0xb70]  x17=0x7ef3889e9c->0x7ef38d8c54
+#115 mem r 0x7bc50d8b70 sz=8 val=0x7ef38d8c54
+#116 0x7bc50d4988 libdetect.so+0x988 plt+0x0  	add	x16, x16, #0xb70  x16=0x7bc50d8000->0x7bc50d8b70
+#117 0x7bc50d498c libdetect.so+0x98c plt+0x0  	br	x17
+#118 0x7bc50d48ac Java_com_qtrace_demo_Detect_nativeCheckEnv+0x12c  	ldr	x8, [x19]  x8=0x55669ac8f07a0823->0x7c45f871e8
+#118 mem r 0xb400007ce8c8b610 sz=8 val=0x7c45f871e8
+#119 0x7bc50d48b0 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x130  	mov	x1, sp  x1=0x0->0x7fcf1f7010
+#120 0x7bc50d48b4 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x134  	mov	x0, x19  x0=0x19->0xb400007ce8c8b610
+#121 0x7bc50d48b8 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x138  	ldr	x8, [x8, #0x538]  x8=0x7c45f871e8->0x7c45aa27f0
+#121 mem r 0x7c45f87720 sz=8 val=0x7c45aa27f0
+#122 0x7bc50d48bc Java_com_qtrace_demo_Detect_nativeCheckEnv+0x13c  	blr	x8  lr=0x7bc50d48ac->0x7bc50d48c0
+#122 call 0x7bc50d48bc libart.so+0x5277f0 _ZN3art12_GLOBAL__N_18CheckJNI12NewStringUTFEP7_JNIEnvPKc.__uniq.99033978352804627313491551960229047428.llvm.17875789122829461639+0x0  args: x0=0xb400007ce8c8b610 x1=0x7fcf1f7010 x2=0x0 x3=0x0 x4=0x10 x5=0x7fcf1f7029 x6=0x30 x7=0x3d72656361727420  x1="magisk=0 frida=0 tracer=0"  x7=' tra'
+#123 0x7bc50d48c0 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x140  	add	sp, sp, #0x2, lsl #12  sp=0x7fcf1f7010->0x7fcf1f9010
+#124 0x7bc50d48c4 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x144  	add	sp, sp, #0x500  sp=0x7fcf1f9010->0x7fcf1f9510
+#125 0x7bc50d48c8 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x148  	ldp	x20, x19, [sp, #0x30]  x19=0xb400007ce8c8b610->0x0
+#125 mem r 0x7fcf1f9540 sz=8 val=0x0
+#125 mem r 0x7fcf1f9548 sz=8 val=0x0
+#126 0x7bc50d48cc Java_com_qtrace_demo_Detect_nativeCheckEnv+0x14c  	ldr	x28, [sp, #0x10]
+#126 mem r 0x7fcf1f9520 sz=8 val=0x0
+#127 0x7bc50d48d0 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x150  	ldp	x22, x21, [sp, #0x20]  x22=0x7fcf1f7110->0x0
+#127 mem r 0x7fcf1f9530 sz=8 val=0x0
+#127 mem r 0x7fcf1f9538 sz=8 val=0x0
+#128 0x7bc50d48d4 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x154  	ldp	x29, x30, [sp], #0x40  x29=0x7fcf1f9510->0x7fcf1f9650  lr=0x7bc50d48c0->0x7c458f1e34  sp=0x7fcf1f9510->0x7fcf1f9550
+#128 mem r 0x7fcf1f9510 sz=8 val=0x7fcf1f9650
+#128 mem r 0x7fcf1f9518 sz=8 val=0x7c458f1e34
+#129 0x7bc50d48d8 Java_com_qtrace_demo_Detect_nativeCheckEnv+0x158  	ret
+#129 ret 0x7bc50d48d8 x0=0x7f057cc02d
+#1 jniret "magisk=0 frida=0 tracer=0"
+# end reason=return insns=129 ret=0x7f057cc02d

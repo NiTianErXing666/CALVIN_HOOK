@@ -1,0 +1,30 @@
+meta  v=1 
+insn  n=1 pc=0x7785600000 sym=orig(t_callstr)+0x0 asm=	stp	x29, x30, [sp, #-0x10]! chg={"sp":["0x7fe68c2890","0x7fe68c2880"]} 
+mem   n=1 op=w addr=0x7fe68c2880 sz=8 val=0x7fe68c28e0 
+mem   n=1 op=w addr=0x7fe68c2888 sz=8 val=0x57a0ed8e98 
+insn  n=2 pc=0x7785600004 sym=orig(t_callstr)+0x4 asm=	b	#0x224c48 
+insn  n=3 pc=0x7785824c4c sym=t_callstr+0x4 asm=	mov	x29, sp chg={"x29":["0x7fe68c28e0","0x7fe68c2880"]} 
+insn  n=4 pc=0x7785824c50 sym=t_callstr+0x8 asm=	adrp	x0, #-16384 chg={"x0":["0x12","0x7785820000"]} 
+insn  n=5 pc=0x7785824c54 sym=t_callstr+0xc asm=	add	x0, x0, #0x809 chg={"x0":["0x7785820000","0x7785820809"]} 
+insn  n=6 pc=0x7785824c58 sym=t_callstr+0x10 asm=	bl	#0x118 chg={"lr":["0x57a0ed8e98","0x7785824c5c"]} 
+call  n=6 pc=0x7785824c58 sym=libqtarget.so+0x4d70 plt+0x0 tgt=0x7785824d70 args={"x0":"0x7785820809","x1":"0x7a15b17030","x2":"0x0","x3":"0x0","x4":"0x10","x5":"0xb4000078759f00b9","x6":"0xa","x7":"0x3d293128656d6172"} strs={"x0":"\"hello-bl\"","x7":"'rame'"} 
+insn  n=7 pc=0x7785824d70 sym=libqtarget.so+0x4d70 plt+0x0 asm=	adrp	x16, #16384 chg={"x16":["0x0","0x7785828000"]} 
+insn  n=8 pc=0x7785824d74 sym=libqtarget.so+0x4d74 plt+0x0 asm=	ldr	x17, [x16, #0xfb8] chg={"x17":["0x0","0x7785824c40"]} 
+mem   n=8 op=r addr=0x7785828fb8 sz=8 val=0x7785824c40 
+insn  n=9 pc=0x7785824d78 sym=libqtarget.so+0x4d78 plt+0x0 asm=	add	x16, x16, #0xfb8 chg={"x16":["0x7785828000","0x7785828fb8"]} 
+insn  n=10 pc=0x7785824d7c sym=libqtarget.so+0x4d7c plt+0x0 asm=	br	x17 
+insn  n=11 pc=0x7785824c40 sym=t_strarg+0x0 asm=	ldrb	w0, [x0] chg={"x0":["0x7785820809","0x68"]} 
+mem   n=11 op=r addr=0x7785820809 sz=1 val=0x68 
+insn  n=12 pc=0x7785824c44 sym=t_strarg+0x4 asm=	ret ret=true 
+ret   n=12 pc=0x7785824c44 x0=0x68 q0=0x0000007fe68c27f00000007fe68c2890 
+insn  n=13 pc=0x7785824c5c sym=t_callstr+0x14 asm=	adrp	x8, #16384 chg={"x8":["0x2d9600314dd4cbac","0x7785828000"]} 
+insn  n=14 pc=0x7785824c60 sym=t_callstr+0x18 asm=	ldr	x8, [x8, #0xf60] chg={"x8":["0x7785828000","0x778582cfcc"]} 
+mem   n=14 op=r addr=0x7785828f60 sz=8 val=0x778582cfcc 
+insn  n=15 pc=0x7785824c64 sym=t_callstr+0x1c asm=	str	w0, [x8] 
+mem   n=15 op=w addr=0x778582cfcc sz=4 val=0x68 
+insn  n=16 pc=0x7785824c68 sym=t_callstr+0x20 asm=	ldp	x29, x30, [sp], #0x10 chg={"x29":["0x7fe68c2880","0x7fe68c28e0"],"lr":["0x7785824c5c","0x57a0ed8e98"],"sp":["0x7fe68c2880","0x7fe68c2890"]} 
+mem   n=16 op=r addr=0x7fe68c2880 sz=8 val=0x7fe68c28e0 
+mem   n=16 op=r addr=0x7fe68c2888 sz=8 val=0x57a0ed8e98 
+insn  n=17 pc=0x7785824c6c sym=t_callstr+0x24 asm=	ret ret=true 
+ret   n=17 pc=0x7785824c6c x0=0x68 q0=0x0000007fe68c27f00000007fe68c2890 
+end   reason=return insns=17 ret=0x68 

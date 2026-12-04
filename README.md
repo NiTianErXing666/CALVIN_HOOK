@@ -59,6 +59,12 @@ tools/sohook/                  # 离线静态 patch：把 inline hook 直接合�
 ├── runtime/                   # 链进目标 .so 的 freestanding runtime（log / resolve / base）
 ├── test/                      # ARM64 测试库、probe、实机矩阵脚本
 └── build.sh                   # 构建 patcher + 测试产物
+
+tools/qtrace/                  # 运行期函数级 trace：QBDI + inline hook（见第十节）
+├── device/                    # 注入端 libqtrace.so：entry.S、dispatcher、QBDI VM、QTRB writer
+├── host/                      # 主机 CLI：生成配置、注入、解码 trace
+├── test/                      # 测试库/probe、真实 app demo（com.qtrace.demo）
+└── unit/, traces/             # 主机单测、样本 trace
 ```
 
 ---
@@ -519,7 +525,33 @@ handler 里用 `SOHOOK_ORIGINAL(name, type)` 调原函数、`SOHOOK_LOG` 打 log
 
 ---
 
-## 十、已知限制
+## 十、运行期函数级 trace（qtrace）
+
+`tools/qtrace` 用本项目的 inline hook 拦住目标函数（典型是 JNI native），把每一次调用交给 **QBDI** 执行，记录逐条汇编、符号、寄存器变化、内存读写（含值）、BL 参数、RET 返回寄存器、字符串/4 字节串，以及 JNI 参数和返回值。完整文档见 `tools/qtrace/README.md`。
+
+```bash
+# QBDI 先构建一次（内含 LLVM）：QBDI/build-android，ndk 29
+bash tools/qtrace/build.sh
+
+# 注入真实 app，hook 它的 JNI 函数
+tools/qtrace/.build-host/qtrace run --device <serial> --package com.example.app \
+    --module libfoo.so --symbol Java_com_example_Foo_bar --sig "(Ljava/lang/String;I)I"
+
+# 复现行为后取回并解码
+adb shell "su -c 'cat /data/user/0/com.example.app/files/qtrace-*.bin'" > t.bin
+tools/qtrace/.build-host/qtrace show t.bin            # 人类可读
+tools/qtrace/.build-host/qtrace show t.bin --jsonl    # jq/脚本
+```
+
+入口 thunk 保存 `x0–x8/x18/x29/x30/sp/fpcr/fpsr/q0–q7`，最外层切每线程 dispatch 栈后把现场注入 `GPRState`，`vm.run(trampoline, 真实 LR)`——被 trace 函数跑在自己的真实栈上，栈参数和浮点返回值都保真；重入直接交回 QBDI ExecBroker，不嵌套 `vm.run`。只 instrument 目标模块 + trampoline，它调到的 libc/libart 原生执行。
+
+输出默认 QTRB 紧凑二进制（符号/汇编驻留，比 JSONL 小 3 倍以上），写入走二级缓冲：每线程 1 MiB L1 内存缓冲 → 全局 L2 队列 + 独立 flush 线程，trace 线程不碰磁盘；默认不限总大小，`trace.flush_ms`（1000ms）控制落盘间隔。字符串探测走 `process_vm_readv`，未映射页返回 EFAULT 而不是在回调里触发 SIGSEGV。
+
+实机验证：`bash tools/qtrace/test/run-device.sh`（10 个原生目标 + 多线程 + bin 解码 + 预算截断 + 注入 settings 的 JNI selftest，39 项全绿）；真实 app demo 见 `tools/qtrace/test/app`（com.qtrace.demo 每秒做一次环境检测，trace 里能看到 `strcmp("magisk"/"frida"/"TracerPid:")`、`NewStringUTF` 和 `jniret`），样本在 `tools/qtrace/traces/`。
+
+---
+
+## 十一、已知限制
 
 - 只支持 arm64。
 - inline hook 的跳板优先放目标 64MB 内；没有空隙时依次退到 ±128MB、任意地址 + 接力跳板、接力跳板放进可执行映射末尾的零填充。都放不下才会 `HOOK_ERR_ALLOC`。入口补丁始终是一条原子写入的 `B`，不做多条指令的内联长跳转。

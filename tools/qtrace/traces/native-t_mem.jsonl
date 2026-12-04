@@ -1,0 +1,11 @@
+{"k":"meta","v":1,"pid":9276,"tid":9276,"module":"libqtarget.so","target":"t_mem","sig":"","modules":""}
+{"k":"insn","n":1,"pc":"0x725270a000","sym":"orig(t_mem)+0x0","asm":"\tmov\tx8, x0","chg":{"x8":["0x570452ebbf56c88e","0x7fe624d454"]}}
+{"k":"insn","n":2,"pc":"0x725270a004","sym":"orig(t_mem)+0x4","asm":"\tb\t#0x3fff990"}
+{"k":"insn","n":3,"pc":"0x7256709994","sym":"t_mem+0x4","asm":"\tldr\tw0, [x0]","chg":{"x0":["0x7fe624d454","0x5"]}}
+{"k":"mem","n":3,"op":"r","addr":"0x7fe624d454","sz":4,"val":"0x5"}
+{"k":"insn","n":4,"pc":"0x7256709998","sym":"t_mem+0x8","asm":"\tadd\tw9, w0, #0x7","chg":{"x9":["0x0","0xc"]}}
+{"k":"insn","n":5,"pc":"0x725670999c","sym":"t_mem+0xc","asm":"\tstr\tw9, [x8]"}
+{"k":"mem","n":5,"op":"w","addr":"0x7fe624d454","sz":4,"val":"0xc"}
+{"k":"insn","n":6,"pc":"0x72567099a0","sym":"t_mem+0x10","asm":"\tret","ret":true}
+{"k":"ret","n":6,"pc":"0x72567099a0","x0":"0x5","q0":"0x0000007fe624d3800000007fe624d420"}
+{"k":"end","reason":"return","insns":6,"ret":"0x5"}

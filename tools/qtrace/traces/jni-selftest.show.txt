@@ -1,0 +1,33 @@
+meta  v=1 
+jni   n=1 args=[{"i":0,"t":"L","v":"0xb400007ce8c8b610"},{"i":1,"t":"L","v":"0x0"},{"i":2,"t":"L","v":"\"hello jni\""},{"i":3,"t":"I","v":"41"}] 
+insn  n=1 pc=0x7ba7c7f000 sym=orig()+0x0 asm=	stp	x29, x30, [sp, #-0x20]! chg={"sp":["0x7fcf1f9640","0x7fcf1f9620"]} 
+mem   n=1 op=w addr=0x7fcf1f9620 sz=8 val=0x7fcf1f9768 
+mem   n=1 op=w addr=0x7fcf1f9628 sz=8 val=0x7babc7e7f8 
+insn  n=2 pc=0x7ba7c7f004 sym=orig()+0x4 asm=	b	#0x3fff594 
+insn  n=3 pc=0x7babc7e598 sym=qtrace_test_jni_probe+0x4 asm=	str	x19, [sp, #0x10] 
+mem   n=3 op=w addr=0x7fcf1f9630 sz=8 val=0x0 
+insn  n=4 pc=0x7babc7e59c sym=qtrace_test_jni_probe+0x8 asm=	mov	x29, sp chg={"x29":["0x7fcf1f9768","0x7fcf1f9620"]} 
+insn  n=5 pc=0x7babc7e5a0 sym=qtrace_test_jni_probe+0xc asm=	mov	w19, w3 chg={"x19":["0x0","0x29"]} 
+insn  n=6 pc=0x7babc7e5a4 sym=qtrace_test_jni_probe+0x10 asm=	mov	x8, x0 chg={"x8":["0x7babc7e594","0xb400007ce8c8b610"]} 
+insn  n=7 pc=0x7babc7e5a8 sym=qtrace_test_jni_probe+0x14 asm=	mov	w0, wzr chg={"x0":["0xb400007ce8c8b610","0x0"]} 
+insn  n=8 pc=0x7babc7e5ac sym=qtrace_test_jni_probe+0x18 asm=	cbz	x8, #0x1c 
+insn  n=9 pc=0x7babc7e5b0 sym=qtrace_test_jni_probe+0x1c asm=	cbz	x2, #0x18 
+insn  n=10 pc=0x7babc7e5b4 sym=qtrace_test_jni_probe+0x20 asm=	ldr	x9, [x8] chg={"x9":["0x0","0x7c45f879b0"]} 
+mem   n=10 op=r addr=0xb400007ce8c8b610 sz=8 val=0x7c45f879b0 
+insn  n=11 pc=0x7babc7e5b8 sym=qtrace_test_jni_probe+0x24 asm=	mov	x0, x8 chg={"x0":["0x0","0xb400007ce8c8b610"]} 
+insn  n=12 pc=0x7babc7e5bc sym=qtrace_test_jni_probe+0x28 asm=	mov	x1, x2 chg={"x1":["0x0","0x7f057cc01d"]} 
+insn  n=13 pc=0x7babc7e5c0 sym=qtrace_test_jni_probe+0x2c asm=	ldr	x9, [x9, #0x520] chg={"x9":["0x7c45f879b0","0x7c45c354c4"]} 
+mem   n=13 op=r addr=0x7c45f87ed0 sz=8 val=0x7c45c354c4 
+insn  n=14 pc=0x7babc7e5c4 sym=qtrace_test_jni_probe+0x30 asm=	blr	x9 chg={"lr":["0x7babc7e7f8","0x7babc7e5c8"]} 
+call  n=14 pc=0x7babc7e5c4 sym=libart.so+0x6ba4c4 _ZN3art3JNIILb0EE15GetStringLengthEP7_JNIEnvP8_jstring+0x0 tgt=0x7c45c354c4 args={"x0":"0xb400007ce8c8b610","x1":"0x7f057cc01d","x2":"0x7f057cc01d","x3":"0x29","x4":"0x7","x5":"0x7fcf1f94b0","x6":"0x64626071736fff68","x7":"0x7f7f7f7f7f7f7f7f"} strs={} 
+insn  n=15 pc=0x7babc7e5c8 sym=qtrace_test_jni_probe+0x34 asm=	add	w8, w19, w0 chg={"x8":["0xd4a9ef4691ae2bfe","0x32"]} 
+insn  n=16 pc=0x7babc7e5cc sym=qtrace_test_jni_probe+0x38 asm=	add	w0, w8, #0x1 chg={"x0":["0x9","0x33"]} 
+insn  n=17 pc=0x7babc7e5d0 sym=qtrace_test_jni_probe+0x3c asm=	ldr	x19, [sp, #0x10] chg={"x19":["0x29","0x0"]} 
+mem   n=17 op=r addr=0x7fcf1f9630 sz=8 val=0x0 
+insn  n=18 pc=0x7babc7e5d4 sym=qtrace_test_jni_probe+0x40 asm=	ldp	x29, x30, [sp], #0x20 chg={"x29":["0x7fcf1f9620","0x7fcf1f9768"],"lr":["0x7babc7e5c8","0x7babc7e7f8"],"sp":["0x7fcf1f9620","0x7fcf1f9640"]} 
+mem   n=18 op=r addr=0x7fcf1f9620 sz=8 val=0x7fcf1f9768 
+mem   n=18 op=r addr=0x7fcf1f9628 sz=8 val=0x7babc7e7f8 
+insn  n=19 pc=0x7babc7e5d8 sym=qtrace_test_jni_probe+0x44 asm=	ret ret=true 
+ret   n=19 pc=0x7babc7e5d8 x0=0x33 q0=0xb400007d78c8f790b400007d88c946f0 
+jniret n=1 v=51 
+end   reason=return insns=19 ret=0x33 

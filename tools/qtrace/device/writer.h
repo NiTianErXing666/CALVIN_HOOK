@@ -1,0 +1,112 @@
+#pragma once
+
+#include <atomic>
+#include <condition_variable>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <mutex>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "config.h"
+#include "jni_decode.h"
+
+namespace qtrace {
+
+// GPR index names: 0..28 -> x0..x28, 29 -> x29, 30 -> lr, 31 -> sp, 32 -> nzcv.
+const char* GprName(int index);
+
+// Global byte budget for every trace file of this process. Set once at
+// StartTracer; when exhausted all writers stop and the VM stops tracing.
+void SetTraceBudget(uint64_t bytes);
+uint64_t TraceBytesUsed();
+bool TraceBudgetExhausted();
+
+struct RegChange {
+    int reg = -1;
+    uint64_t before = 0;
+    uint64_t after = 0;
+};
+
+struct MemAccRec {
+    bool write = false;
+    uint64_t addr = 0;
+    uint32_t size = 0;
+    uint64_t value = 0;
+    bool has_value = true;  // false for accesses wider than a word
+    char text[80] = {0};  // DescribeValue() output
+    bool has_text = false;
+};
+
+struct CallArg {
+    uint64_t value = 0;
+    char text[80] = {0};
+    bool has_text = false;
+};
+
+// Per-thread trace sink. Each instance owns one file (out path expanded with
+// %p/%t), so records need no locking.
+class Writer {
+public:
+    ~Writer();
+
+    bool Open(const Config& cfg, int pid, int tid, std::string* err);
+    void Meta(const char* module, const char* target, const char* signature,
+              const char* modules);
+    void Insn(uint64_t n, uint64_t pc, const char* sym, const char* asm_text,
+              const RegChange* chg, size_t nchg, bool is_call, bool is_ret);
+    void Mem(uint64_t n, const MemAccRec& m);
+    void Call(uint64_t n, uint64_t pc, uint64_t target, const char* sym,
+              const CallArg* args, int nargs);
+    void Ret(uint64_t n, uint64_t pc, uint64_t x0, bool has_q0, const uint64_t* q0,
+             const char* text);
+    void JniArgs(uint64_t n, const std::vector<JniValue>& args);
+    void JniReturn(uint64_t n, const char* text);
+    void End(const char* reason, uint64_t insns, uint64_t ret, const char* text);
+    void Flush();
+
+private:
+    void Line(const char* fmt, ...) __attribute__((format(printf, 2, 3)));
+    void JsonEscape(const char* s, char* out, size_t cap);
+
+    // Binary records.
+    void BinStr(uint32_t id, const char* s);
+    uint32_t Intern(const char* s);
+    void BinInsn(uint64_t n, uint64_t pc, uint32_t sym_id, uint32_t asm_id,
+                 const RegChange* chg, size_t nchg, uint8_t flags);
+    void BinMem(uint64_t n, const MemAccRec& m);
+    void BinCall(uint64_t n, uint64_t pc, uint64_t target, uint32_t sym_id,
+                 const CallArg* args, int nargs);
+    void BinRet(uint64_t n, uint64_t pc, uint64_t x0, bool has_q0, const uint64_t* q0,
+                const char* text);
+    void BinJni(uint64_t n, const std::vector<JniValue>& args);
+    void BinJniRet(uint64_t n, const char* text);
+    void BinEnd(uint32_t reason_id, uint64_t insns, uint64_t ret, const char* text);
+    // Charges the byte budget and appends one record to the L1 buffer.
+    // Returns false when the global budget is exhausted or the file failed.
+    bool Emit(std::vector<uint8_t>* rec);
+    // Moves the L1 buffer to the shared L2 queue (never blocks on disk).
+    void FlushBuffer();
+
+    std::mutex emit_mutex_;              // serialises Emit and Flush
+    std::vector<uint8_t> buf_;           // L1: per-thread staging buffer
+    std::atomic<int> pending_{0};        // L2 batches not yet written
+    std::mutex done_mutex_;
+    std::condition_variable done_cv_;
+    bool closed_ = false;
+    std::unordered_map<std::string, uint32_t> interned_;
+    uint32_t next_string_ = 1;
+
+    FILE* fp_ = nullptr;
+    OutFormat format_ = OutFormat::Jsonl;
+    int pid_ = 0;
+    int tid_ = 0;
+    uint64_t bytes_ = 0;
+    uint32_t flush_ms_ = 0;
+    uint64_t last_flush_ms_ = 0;
+    bool failed_ = false;
+};
+
+}  // namespace qtrace
