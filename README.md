@@ -62,9 +62,12 @@ tools/sohook/                  # 离线静态 patch：把 inline hook 直接合�
 
 tools/qtrace/                  # 运行期函数级 trace：QBDI + inline hook（见第十节）
 ├── device/                    # 注入端 libqtrace.so：entry.S、dispatcher、QBDI VM、QTRB writer
-├── host/                      # 主机 CLI：生成配置、注入、解码 trace
-├── test/                      # 测试库/probe、真实 app demo（com.qtrace.demo）
+├── host/                      # 主机 CLI：生成配置、注入、解码、xdec tracedb 导出
+├── xdec/                      # trace→xdec IL 与 VMP 反虚拟化脚本（qtrace_ir/vmp_handlers/lift_qvm）
+├── test/                      # 测试库/probe、真实 app demo、直接线程化的小型 VM
 └── unit/, traces/             # 主机单测、样本 trace
+
+tools/xdec/                    # vendored xdec 反编译器（多级 IL / 去虚拟化；含本地 observe --engine 补丁）
 ```
 
 ---
@@ -548,6 +551,10 @@ tools/qtrace/.build-host/qtrace show t.bin --jsonl    # jq/脚本
 输出默认 QTRB 紧凑二进制（符号/汇编驻留，比 JSONL 小 3 倍以上），写入走二级缓冲：每线程 1 MiB L1 内存缓冲 → 全局 L2 队列 + 独立 flush 线程，trace 线程不碰磁盘；默认不限总大小，`trace.flush_ms`（1000ms）控制落盘间隔。字符串探测走 `process_vm_readv`，未映射页返回 EFAULT 而不是在回调里触发 SIGSEGV。
 
 实机验证：`bash tools/qtrace/test/run-device.sh`（10 个原生目标 + 多线程 + bin 解码 + 预算截断 + 注入 settings 的 JNI selftest，39 项全绿）；真实 app demo 见 `tools/qtrace/test/app`（com.qtrace.demo 每秒做一次环境检测，trace 里能看到 `strcmp("magisk"/"frida"/"TracerPid:")`、`NewStringUTF` 和 `jniret`），样本在 `tools/qtrace/traces/`。
+
+trace 还能接到 [xdec](https://github.com/zhuzhu-Top/xdec)（全量源码 vendored 在 `tools/xdec/`，`bash tools/xdec/build.sh` 构建）：`qtrace export` 生成 tracedb v6（`xdec decompile --engine` 只反编译实际走过的路径），`tools/qtrace/xdec/` 里的脚本把执行指令与 xdec 的 SSA IL 按 PC 对齐、附带寄存器/内存/调用数据流，并从 trace 恢复 VM 的 dispatcher、handler、字节码与执行序列，最后用 `xdec::il::FunctionBuilder` 提升成虚拟 IL、`decompile_from_il` 出 C、`il::Interpreter` 位精确校验。`bash tools/qtrace/xdec/demo-qvm.sh` 用内置的直接线程化 VM 样本离线复现整条链路。
+
+真实 VMP 也实测过：VMPacker 把 22 条 ARM64 指令虚拟化成 505 B 字节码后，xdec 从 trace 还原出字节码解密、逆向 PC 解码和 18 个 handler 函数；amice 的 LLVM 级虚拟化则还原成 `while (true) { switch (op) { ... } }`。详见 `tools/qtrace/xdec/README.md` 第 5 节。
 
 ---
 

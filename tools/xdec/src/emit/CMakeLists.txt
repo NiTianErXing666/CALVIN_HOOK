@@ -1,0 +1,21 @@
+xdec_add_library(xdec_emit
+  SOURCES
+    ast_lower.cpp
+    backend_c.cpp
+    backend_objc.cpp
+    dead_ops.cpp
+    phi_lowering.cpp
+    structure.cpp
+    structure_dispatch.cpp
+    structure_dispatch_region.cpp
+    address_render.cpp
+    c_context.cpp
+    c_expr.cpp
+    c_flags.cpp
+    c_stmt.cpp
+    c_helpers.cpp
+    c_printer.cpp
+  DEPS
+    xdec_analysis
+    xdec_il
+    xdec_types)

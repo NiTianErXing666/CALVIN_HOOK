@@ -9,7 +9,10 @@
 //
 //   STR:    u8 kind=1 | u32 id | u16 len | bytes
 //   META:   u8 kind=0 | u8 version | u16 reserved | u32 pid | u32 tid |
-//           str module | str target | str sig | str modules
+//           str module | str target | str sig | str modules |
+//           u64 module_base | u64 tramp | u32 target_off | u32 patch_insns
+//           (the four trailing fields exist in version >= 2 and locate the
+//           hooked function + its trampoline for offline consumers)
 //   INSN:   u8 kind=2 | u32 n | u64 pc | u32 sym_id | u32 asm_id |
 //           u8 nchg | nchg*(u8 reg | u64 before | u64 after) | u8 flags
 //   MEM:    u8 kind=3 | u32 n | u8 op(0=r,1=w) | u64 addr | u32 size |
@@ -32,7 +35,7 @@
 namespace qtrace::trace {
 
 constexpr char kMagic[4] = {'Q', 'T', 'R', 'B'};
-constexpr uint8_t kVersion = 1;
+constexpr uint8_t kVersion = 2;
 
 enum Kind : uint8_t {
     kMeta = 0,

@@ -102,6 +102,14 @@ bool ParseConfigStream(std::istream& in, Config* cfg, std::string* err) {
             }
             cfg->addr = v;
             cfg->have_addr = true;
+        } else if (key == "target.offset") {
+            uint64_t v = 0;
+            if (!ParseU64(value, &v)) {
+                *err = BadValue(line_no, key, value);
+                return false;
+            }
+            cfg->offset = v;
+            cfg->have_offset = true;
         } else if (key == "target.sig") {
             cfg->signature = value;
         } else if (key == "trace.modules") {

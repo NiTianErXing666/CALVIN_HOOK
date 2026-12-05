@@ -1,0 +1,12 @@
+build/
+build-*/
+out/
+.cache/
+.idea/
+__pycache__/
+*.pyc
+compile_commands.json
+*.user
+samples/local.json
+samples/build/
+tmp/

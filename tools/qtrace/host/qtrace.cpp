@@ -19,6 +19,9 @@
 #include <limits.h>
 #include <unistd.h>
 
+// host/tracedb_export.cpp
+int CommandExportDb(int argc, char** argv);
+
 namespace {
 
 std::string Quote(const std::string& s) {
@@ -61,7 +64,8 @@ void Usage() {
     fprintf(stderr,
             "qtrace - QBDI-based JNI tracer (host side)\n"
             "\n"
-            "  qtrace run --package PKG --module LIB --symbol SYM [options]\n"
+            "  qtrace run --package PKG --module LIB (--symbol SYM | --offset OFF) [options]\n"
+            "    --offset OFF       target offset in --module (stripped modules)\n"
             "    --sig SIG          Java signature, e.g. \"(JLjava/lang/String;)I\"\n"
             "    --device SERIAL    adb serial (default: first device)\n"
             "    --inject PATH      host hook-inject binary (default: build path)\n"
@@ -75,13 +79,15 @@ void Usage() {
             "    --format FMT       bin|jsonl|text (default bin)\n"
             "    --entry NAME       injected entry (default qtrace_agent_main)\n"
             "    --arg STRING       argument passed to the entry (-A)\n"
-            "  qtrace show FILE [--raw|--jsonl]   (binary traces decode automatically)\n");
+            "  qtrace show FILE [--raw|--jsonl]   (binary traces decode automatically)\n"
+            "  qtrace export TRACE.bin... -o DIR  write an xdec tracedb v6 engine\n");
 }
 
 struct RunOptions {
     std::string package;
     std::string module;
     std::string symbol;
+    std::string offset;  // target.offset (stripped modules), hex or decimal
     std::string sig;
     std::string device;
     std::string inject;
@@ -104,7 +110,8 @@ std::string Adb(const RunOptions& o, const std::string& args) {
 }
 
 int CommandRun(const RunOptions& o) {
-    if (o.package.empty() || o.module.empty() || o.symbol.empty()) {
+    if (o.package.empty() || o.module.empty() ||
+        (o.symbol.empty() && o.offset.empty())) {
         Usage();
         return 2;
     }
@@ -115,7 +122,8 @@ int CommandRun(const RunOptions& o) {
         o.out.empty() ? "/data/user/0/" + o.package + "/files/qtrace-%p-%t" + ext : o.out;
     std::string cfg;
     cfg += "target.module = " + o.module + "\n";
-    cfg += "target.symbol = " + o.symbol + "\n";
+    if (!o.symbol.empty()) cfg += "target.symbol = " + o.symbol + "\n";
+    if (!o.offset.empty()) cfg += "target.offset = " + o.offset + "\n";
     if (!o.sig.empty()) cfg += "target.sig = " + o.sig + "\n";
     if (!o.modules.empty()) cfg += "trace.modules = " + o.modules + "\n";
     cfg += "trace.mem = " + o.mem + "\n";
@@ -337,14 +345,34 @@ bool DecodeBinaryTrace(const char* path, bool jsonl) {
                     !r.Str(&module) || !r.Str(&target) || !r.Str(&sig) || !r.Str(&modules)) {
                     goto done;
                 }
+                uint64_t module_base = 0, tramp = 0;
+                uint32_t target_off = 0, patch_insns = 0;
+                if (ver >= 2 &&
+                    (!r.U64(&module_base) || !r.U64(&tramp) || !r.U32(&target_off) ||
+                     !r.U32(&patch_insns))) {
+                    goto done;
+                }
                 if (jsonl) {
                     printf("{\"k\":\"meta\",\"v\":%u,\"pid\":%u,\"tid\":%u,\"module\":\"%s\","
-                           "\"target\":\"%s\",\"sig\":\"%s\",\"modules\":\"%s\"}\n",
+                           "\"target\":\"%s\",\"sig\":\"%s\",\"modules\":\"%s\"",
                            ver, pid, tid, JsonEsc(module).c_str(), JsonEsc(target).c_str(),
                            JsonEsc(sig).c_str(), JsonEsc(modules).c_str());
+                    if (ver >= 2) {
+                        printf(",\"base\":\"%s\",\"tramp\":\"%s\",\"target_off\":%u,"
+                               "\"patch\":%u",
+                               HexStr(module_base).c_str(), HexStr(tramp).c_str(), target_off,
+                               patch_insns);
+                    }
+                    printf("}\n");
                 } else {
-                    printf("# qtrace pid=%u tid=%u module=%s target=%s sig=%s\n", pid, tid,
+                    printf("# qtrace pid=%u tid=%u module=%s target=%s sig=%s", pid, tid,
                            module.c_str(), target.c_str(), sig.c_str());
+                    if (ver >= 2) {
+                        printf(" base=%s off=0x%x patch=%u tramp=%s",
+                               HexStr(module_base).c_str(), target_off, patch_insns,
+                               HexStr(tramp).c_str());
+                    }
+                    printf("\n");
                 }
                 break;
             }
@@ -735,6 +763,7 @@ int main(int argc, char** argv) {
             if (a == "--package") o.package = next();
             else if (a == "--module") o.module = next();
             else if (a == "--symbol") o.symbol = next();
+            else if (a == "--offset") o.offset = next();
             else if (a == "--sig") o.sig = next();
             else if (a == "--device") o.device = next();
             else if (a == "--inject") o.inject = next();
@@ -756,6 +785,7 @@ int main(int argc, char** argv) {
         return CommandRun(o);
     }
     if (cmd == "show") return CommandShow(argc, argv);
+    if (cmd == "export") return CommandExportDb(argc, argv);
     Usage();
     return 2;
 }

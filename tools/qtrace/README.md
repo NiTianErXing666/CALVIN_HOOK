@@ -100,6 +100,7 @@ t_str（返回字符串）、t_strlen（参数字符串）、t_callstr/t_callstr
 ```
 target.module  = libfoo.so        # 或 target.addr = 0x...
 target.symbol  = Java_com_...     # 目标函数
+target.offset  = 0x10000          # 或：模块内偏移（strip 过的 so / VMP 解释器）
 target.sig     = (Ljava/lang/String;I)I   # Java 签名（驱动 JNI 解码；非 JNI 目标留空）
 trace.modules  = libc.so,libart.so        # 额外 instrument 的模块（默认只有目标模块）
 trace.regs     = changes|all|none
@@ -173,6 +174,45 @@ qtrace show trace.bin --jsonl    # 转成 JSONL，jq/脚本直接抽
   短于 3 字节、非 ASCII/UTF-16、64 字节内无 NUL 的字符串会漏报。只用于展示，不参与控制流。
 - 若内核/策略不允许 self `process_vm_readv`，回退到"按 maps 可读性 + 限长直接读"，
   这时存在 munmap 竞态窗口；正常 Android 内核走不到这条回退。
+
+## xdec 集成（trace → IL / VMP）
+
+trace 可以交给 [xdec](https://github.com/zhuzhu-Top/xdec) 做反编译和反虚拟化。
+xdec 全量源码已 vendored 在 `tools/xdec/`，`bash tools/xdec/build.sh` 构建一次即可。
+
+```bash
+# 1. 执行过的路径 -> xdec tracedb v6，直接反编译
+.build-host/qtrace export trace.bin -o engine/ [--image-base 0x...]
+xdec decompile libfoo.so 0x780 --engine engine/ -o traced.c
+
+# 2. 汇编抽象化 IR + trace 数据流
+python3 xdec/qtrace_ir.py trace.bin --image libfoo.so --entry 0x780 \
+    --tracedb engine/ -o trace.ir.json
+
+# 3. VMP：dispatcher/handler/字节码恢复，再走 xdec FunctionBuilder
+python3 xdec/vmp_handlers.py trace.ir.json -o handlers.json
+python3 xdec/lift_qvm.py --handlers handlers.json --ir trace.ir.json -o vm.c
+```
+
+`xdec/README.md` 第 5 节有两组真实 VMP 实测：VMPacker 把 22 条 ARM64 指令变成
+505 B 字节码后，xdec 从 trace 还原出解释器的字节码解密、逆向 PC 解码、handler 表，
+并恢复 18 个 handler 函数；amice 的 LLVM 级 VMP 则还原成
+`while (true) { switch (op) { ... } }`（3,329 个 MBA 表达式仍在）。为此 tracer
+补了两点：入口捕获 `x9–x17`（VMPacker 的 token 在 x16），以及 `target.offset`
+（strip 后的解释器入口）。
+
+- `export` 把每个 End 切出的调用写成 tracedb invocation，trampoline 里的指令映射回
+  函数入口，条件分支的落空方向也写进 flow.row（否则 xdec 的 trace CFG 会丢块）。
+- `qtrace_ir.py` 按模块偏移把执行指令与 `xdec observe --to ssa --engine` 的 IL
+  对齐，输出每条指令的 `il/ssa/regs/mem/call/strings/taken_to`。
+- `vmp_handlers.py` 找间接跳转 dispatcher、其后的 handler entry、handler 效果摘要、
+  trace 里恢复出的字节码（连续 1 字节读）和执行序列。
+- `lift_qvm.py` 用执行序列推出 opcode→handler 映射，把字节码提升成
+  `xdec::il::Function`，`decompile_from_il` 出 C，再用 `il::Interpreter` 与 trace
+  的原始返回值做位精确比对。`bash xdec/demo-qvm.sh` 可离线复现（内置
+  `test/qvm.c` 直接线程化 VM 的 trace 样本与 xdec fixture）。
+
+细节与真实 VMP 的扩展点见 [`xdec/README.md`](xdec/README.md)。
 
 ## 设计要点
 

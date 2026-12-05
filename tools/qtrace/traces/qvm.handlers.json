@@ -1,0 +1,1938 @@
+{
+ "tool": "vmp_handlers",
+ "version": 1,
+ "trace": {
+  "module": "libqtarget.so",
+  "target": "vm_run",
+  "signature": "",
+  "pid": 25650,
+  "tid": 25650,
+  "module_base": 526010064896,
+  "target_off": 19892,
+  "patch_insns": 1
+ },
+ "function": {
+  "entry": 19892,
+  "lifted_instructions": 63
+ },
+ "observed_code": {
+  "base": 526010067066,
+  "length": 15,
+  "bytes": "010504000103020003020401050100"
+ },
+ "execution_sequences": [
+  [
+   {
+    "handler_block": "b3",
+    "start_pc": 19952
+   },
+   {
+    "handler_block": "b6",
+    "start_pc": 19996
+   },
+   {
+    "handler_block": "b3",
+    "start_pc": 19952
+   },
+   {
+    "handler_block": "b11",
+    "start_pc": 20108
+   },
+   {
+    "handler_block": "b12",
+    "start_pc": 20140
+   },
+   {
+    "handler_block": "b6",
+    "start_pc": 19996
+   },
+   {
+    "handler_block": "b10",
+    "start_pc": 20048
+   },
+   {
+    "handler_block": "b9",
+    "start_pc": 20044
+   }
+  ]
+ ],
+ "dispatchers": [
+  {
+   "block": "b2",
+   "start_pc": 19928,
+   "terminator": "\tbr\tx12",
+   "targets": [
+    {
+     "block": "b3",
+     "start_pc": 19952,
+     "count": 1
+    }
+   ]
+  },
+  {
+   "block": "b5",
+   "start_pc": 19984,
+   "terminator": "\tbr\tx13",
+   "targets": [
+    {
+     "block": "b6",
+     "start_pc": 19996,
+     "count": 2
+    },
+    {
+     "block": "b11",
+     "start_pc": 20108,
+     "count": 1
+    },
+    {
+     "block": "b12",
+     "start_pc": 20140,
+     "count": 1
+    },
+    {
+     "block": "b9",
+     "start_pc": 20044,
+     "count": 1
+    }
+   ]
+  },
+  {
+   "block": "b8",
+   "start_pc": 20032,
+   "terminator": "\tbr\tx12",
+   "targets": [
+    {
+     "block": "b3",
+     "start_pc": 19952,
+     "count": 1
+    },
+    {
+     "block": "b10",
+     "start_pc": 20048,
+     "count": 1
+    }
+   ]
+  }
+ ],
+ "dispatches": [
+  {
+   "handler_block": "b3",
+   "start_pc": 19952,
+   "count": 2
+  },
+  {
+   "handler_block": "b6",
+   "start_pc": 19996,
+   "count": 2
+  },
+  {
+   "handler_block": "b11",
+   "start_pc": 20108,
+   "count": 1
+  },
+  {
+   "handler_block": "b12",
+   "start_pc": 20140,
+   "count": 1
+  },
+  {
+   "handler_block": "b10",
+   "start_pc": 20048,
+   "count": 1
+  },
+  {
+   "handler_block": "b9",
+   "start_pc": 20044,
+   "count": 1
+  }
+ ],
+ "handlers": [
+  {
+   "entry_block": "b3",
+   "entry_pc": 19952,
+   "executions": 2,
+   "blocks": [
+    "b3",
+    "b4"
+   ],
+   "pcs": [
+    19952,
+    19956,
+    19960,
+    19964,
+    19968,
+    19972,
+    19976,
+    19980
+   ],
+   "regs_written": [
+    "0",
+    "11",
+    "12"
+   ],
+   "mem_reads": [
+    {
+     "size": 1,
+     "value": 3,
+     "count": 6
+    },
+    {
+     "size": 1,
+     "value": 5,
+     "count": 4
+    },
+    {
+     "size": 1,
+     "value": 4,
+     "count": 4
+    },
+    {
+     "size": 1,
+     "value": 2,
+     "count": 2
+    },
+    {
+     "size": 1,
+     "value": 0,
+     "count": 2
+    }
+   ],
+   "mem_writes": [],
+   "calls": {},
+   "examples": [
+    [
+     {
+      "pc": 19952,
+      "asm": "\tadd\tw11, w10, #0x1",
+      "il": [
+       "%11 = read w10",
+       "write w11, add:i32(val:i32(%11), const:i32(0x1))"
+      ]
+     },
+     {
+      "pc": 19956,
+      "asm": "\tldrb\tw0, [x8, w10, uxtw]",
+      "il": [
+       "%12 = read x10",
+       "%13 = read x8",
+       "%14 = load:i8 add:i64(val:i64(%13), shl:i64(zext:i64(trunc:i32(val:i64(%12))), const:i64(0x0)))",
+       "write w0, zext:i32(val:i8(%14))"
+      ]
+     },
+     {
+      "pc": 19960,
+      "asm": "\tcmp\tw11, w1",
+      "il": [
+       "%15 = read w11",
+       "%16 = read w1",
+       "write nzcv, flagdef:sub.32(val:i32(%15), shl:i32(val:i32(%16), const:i32(0x0)))"
+      ]
+     },
+     {
+      "pc": 19964,
+      "asm": "\tb.hs\t#0x50",
+      "il": [
+       "%17 = read nzcv",
+       "br b4"
+      ]
+     },
+     {
+      "pc": 19952,
+      "asm": "\tadd\tw11, w10, #0x1",
+      "il": [
+       "%11 = read w10",
+       "write w11, add:i32(val:i32(%11), const:i32(0x1))"
+      ]
+     },
+     {
+      "pc": 19956,
+      "asm": "\tldrb\tw0, [x8, w10, uxtw]",
+      "il": [
+       "%12 = read x10",
+       "%13 = read x8",
+       "%14 = load:i8 add:i64(val:i64(%13), shl:i64(zext:i64(trunc:i32(val:i64(%12))), const:i64(0x0)))",
+       "write w0, zext:i32(val:i8(%14))"
+      ]
+     },
+     {
+      "pc": 19960,
+      "asm": "\tcmp\tw11, w1",
+      "il": [
+       "%15 = read w11",
+       "%16 = read w1",
+       "write nzcv, flagdef:sub.32(val:i32(%15), shl:i32(val:i32(%16), const:i32(0x0)))"
+      ]
+     },
+     {
+      "pc": 19964,
+      "asm": "\tb.hs\t#0x50",
+      "il": [
+       "%17 = read nzcv",
+       "br b4"
+      ]
+     },
+     {
+      "pc": 19952,
+      "asm": "\tadd\tw11, w10, #0x1",
+      "il": [
+       "%11 = read w10",
+       "write w11, add:i32(val:i32(%11), const:i32(0x1))"
+      ]
+     },
+     {
+      "pc": 19956,
+      "asm": "\tldrb\tw0, [x8, w10, uxtw]",
+      "il": [
+       "%12 = read x10",
+       "%13 = read x8",
+       "%14 = load:i8 add:i64(val:i64(%13), shl:i64(zext:i64(trunc:i32(val:i64(%12))), const:i64(0x0)))",
+       "write w0, zext:i32(val:i8(%14))"
+      ]
+     },
+     {
+      "pc": 19960,
+      "asm": "\tcmp\tw11, w1",
+      "il": [
+       "%15 = read w11",
+       "%16 = read w1",
+       "write nzcv, flagdef:sub.32(val:i32(%15), shl:i32(val:i32(%16), const:i32(0x0)))"
+      ]
+     },
+     {
+      "pc": 19964,
+      "asm": "\tb.hs\t#0x50",
+      "il": [
+       "%17 = read nzcv",
+       "br b4"
+      ]
+     },
+     {
+      "pc": 19952,
+      "asm": "\tadd\tw11, w10, #0x1",
+      "il": [
+       "%11 = read w10",
+       "write w11, add:i32(val:i32(%11), const:i32(0x1))"
+      ]
+     },
+     {
+      "pc": 19956,
+      "asm": "\tldrb\tw0, [x8, w10, uxtw]",
+      "il": [
+       "%12 = read x10",
+       "%13 = read x8",
+       "%14 = load:i8 add:i64(val:i64(%13), shl:i64(zext:i64(trunc:i32(val:i64(%12))), const:i64(0x0)))",
+       "write w0, zext:i32(val:i8(%14))"
+      ]
+     },
+     {
+      "pc": 19960,
+      "asm": "\tcmp\tw11, w1",
+      "il": [
+       "%15 = read w11",
+       "%16 = read w1",
+       "write nzcv, flagdef:sub.32(val:i32(%15), shl:i32(val:i32(%16), const:i32(0x0)))"
+      ]
+     },
+     {
+      "pc": 19964,
+      "asm": "\tb.hs\t#0x50",
+      "il": [
+       "%17 = read nzcv",
+       "br b4"
+      ]
+     },
+     {
+      "pc": 19968,
+      "asm": "\tldrb\tw11, [x8, w11, uxtw]",
+      "il": [
+       "%18 = read x11",
+       "%19 = read x8",
+       "%20 = load:i8 add:i64(val:i64(%19), shl:i64(zext:i64(trunc:i32(val:i64(%18))), const:i64(0x0)))",
+       "write w11, zext:i32(val:i8(%20))"
+      ]
+     },
+     {
+      "pc": 19972,
+      "asm": "\tmov\tw12, #0x2",
+      "il": [
+       "write w12, const:i32(0x2)"
+      ]
+     },
+     {
+      "pc": 19976,
+      "asm": "\tcmp\tw11, #0xc",
+      "il": [
+       "%21 = read w11",
+       "write nzcv, flagdef:sub.32(val:i32(%21), const:i32(0xc))"
+      ]
+     },
+     {
+      "pc": 19980,
+      "asm": "\tb.hi\t#-0x44",
+      "il": [
+       "%22 = read nzcv",
+       "br b5"
+      ]
+     },
+     {
+      "pc": 19968,
+      "asm": "\tldrb\tw11, [x8, w11, uxtw]",
+      "il": [
+       "%18 = read x11",
+       "%19 = read x8",
+       "%20 = load:i8 add:i64(val:i64(%19), shl:i64(zext:i64(trunc:i32(val:i64(%18))), const:i64(0x0)))",
+       "write w11, zext:i32(val:i8(%20))"
+      ]
+     },
+     {
+      "pc": 19972,
+      "asm": "\tmov\tw12, #0x2",
+      "il": [
+       "write w12, const:i32(0x2)"
+      ]
+     },
+     {
+      "pc": 19976,
+      "asm": "\tcmp\tw11, #0xc",
+      "il": [
+       "%21 = read w11",
+       "write nzcv, flagdef:sub.32(val:i32(%21), const:i32(0xc))"
+      ]
+     },
+     {
+      "pc": 19980,
+      "asm": "\tb.hi\t#-0x44",
+      "il": [
+       "%22 = read nzcv",
+       "br b5"
+      ]
+     }
+    ],
+    [
+     {
+      "pc": 19952,
+      "asm": "\tadd\tw11, w10, #0x1",
+      "il": [
+       "%11 = read w10",
+       "write w11, add:i32(val:i32(%11), const:i32(0x1))"
+      ]
+     },
+     {
+      "pc": 19956,
+      "asm": "\tldrb\tw0, [x8, w10, uxtw]",
+      "il": [
+       "%12 = read x10",
+       "%13 = read x8",
+       "%14 = load:i8 add:i64(val:i64(%13), shl:i64(zext:i64(trunc:i32(val:i64(%12))), const:i64(0x0)))",
+       "write w0, zext:i32(val:i8(%14))"
+      ]
+     },
+     {
+      "pc": 19960,
+      "asm": "\tcmp\tw11, w1",
+      "il": [
+       "%15 = read w11",
+       "%16 = read w1",
+       "write nzcv, flagdef:sub.32(val:i32(%15), shl:i32(val:i32(%16), const:i32(0x0)))"
+      ]
+     },
+     {
+      "pc": 19964,
+      "asm": "\tb.hs\t#0x50",
+      "il": [
+       "%17 = read nzcv",
+       "br b4"
+      ]
+     },
+     {
+      "pc": 19952,
+      "asm": "\tadd\tw11, w10, #0x1",
+      "il": [
+       "%11 = read w10",
+       "write w11, add:i32(val:i32(%11), const:i32(0x1))"
+      ]
+     },
+     {
+      "pc": 19956,
+      "asm": "\tldrb\tw0, [x8, w10, uxtw]",
+      "il": [
+       "%12 = read x10",
+       "%13 = read x8",
+       "%14 = load:i8 add:i64(val:i64(%13), shl:i64(zext:i64(trunc:i32(val:i64(%12))), const:i64(0x0)))",
+       "write w0, zext:i32(val:i8(%14))"
+      ]
+     },
+     {
+      "pc": 19960,
+      "asm": "\tcmp\tw11, w1",
+      "il": [
+       "%15 = read w11",
+       "%16 = read w1",
+       "write nzcv, flagdef:sub.32(val:i32(%15), shl:i32(val:i32(%16), const:i32(0x0)))"
+      ]
+     },
+     {
+      "pc": 19964,
+      "asm": "\tb.hs\t#0x50",
+      "il": [
+       "%17 = read nzcv",
+       "br b4"
+      ]
+     },
+     {
+      "pc": 19952,
+      "asm": "\tadd\tw11, w10, #0x1",
+      "il": [
+       "%11 = read w10",
+       "write w11, add:i32(val:i32(%11), const:i32(0x1))"
+      ]
+     },
+     {
+      "pc": 19956,
+      "asm": "\tldrb\tw0, [x8, w10, uxtw]",
+      "il": [
+       "%12 = read x10",
+       "%13 = read x8",
+       "%14 = load:i8 add:i64(val:i64(%13), shl:i64(zext:i64(trunc:i32(val:i64(%12))), const:i64(0x0)))",
+       "write w0, zext:i32(val:i8(%14))"
+      ]
+     },
+     {
+      "pc": 19960,
+      "asm": "\tcmp\tw11, w1",
+      "il": [
+       "%15 = read w11",
+       "%16 = read w1",
+       "write nzcv, flagdef:sub.32(val:i32(%15), shl:i32(val:i32(%16), const:i32(0x0)))"
+      ]
+     },
+     {
+      "pc": 19964,
+      "asm": "\tb.hs\t#0x50",
+      "il": [
+       "%17 = read nzcv",
+       "br b4"
+      ]
+     },
+     {
+      "pc": 19952,
+      "asm": "\tadd\tw11, w10, #0x1",
+      "il": [
+       "%11 = read w10",
+       "write w11, add:i32(val:i32(%11), const:i32(0x1))"
+      ]
+     },
+     {
+      "pc": 19956,
+      "asm": "\tldrb\tw0, [x8, w10, uxtw]",
+      "il": [
+       "%12 = read x10",
+       "%13 = read x8",
+       "%14 = load:i8 add:i64(val:i64(%13), shl:i64(zext:i64(trunc:i32(val:i64(%12))), const:i64(0x0)))",
+       "write w0, zext:i32(val:i8(%14))"
+      ]
+     },
+     {
+      "pc": 19960,
+      "asm": "\tcmp\tw11, w1",
+      "il": [
+       "%15 = read w11",
+       "%16 = read w1",
+       "write nzcv, flagdef:sub.32(val:i32(%15), shl:i32(val:i32(%16), const:i32(0x0)))"
+      ]
+     },
+     {
+      "pc": 19964,
+      "asm": "\tb.hs\t#0x50",
+      "il": [
+       "%17 = read nzcv",
+       "br b4"
+      ]
+     },
+     {
+      "pc": 19968,
+      "asm": "\tldrb\tw11, [x8, w11, uxtw]",
+      "il": [
+       "%18 = read x11",
+       "%19 = read x8",
+       "%20 = load:i8 add:i64(val:i64(%19), shl:i64(zext:i64(trunc:i32(val:i64(%18))), const:i64(0x0)))",
+       "write w11, zext:i32(val:i8(%20))"
+      ]
+     },
+     {
+      "pc": 19972,
+      "asm": "\tmov\tw12, #0x2",
+      "il": [
+       "write w12, const:i32(0x2)"
+      ]
+     },
+     {
+      "pc": 19976,
+      "asm": "\tcmp\tw11, #0xc",
+      "il": [
+       "%21 = read w11",
+       "write nzcv, flagdef:sub.32(val:i32(%21), const:i32(0xc))"
+      ]
+     },
+     {
+      "pc": 19980,
+      "asm": "\tb.hi\t#-0x44",
+      "il": [
+       "%22 = read nzcv",
+       "br b5"
+      ]
+     },
+     {
+      "pc": 19968,
+      "asm": "\tldrb\tw11, [x8, w11, uxtw]",
+      "il": [
+       "%18 = read x11",
+       "%19 = read x8",
+       "%20 = load:i8 add:i64(val:i64(%19), shl:i64(zext:i64(trunc:i32(val:i64(%18))), const:i64(0x0)))",
+       "write w11, zext:i32(val:i8(%20))"
+      ]
+     },
+     {
+      "pc": 19972,
+      "asm": "\tmov\tw12, #0x2",
+      "il": [
+       "write w12, const:i32(0x2)"
+      ]
+     },
+     {
+      "pc": 19976,
+      "asm": "\tcmp\tw11, #0xc",
+      "il": [
+       "%21 = read w11",
+       "write nzcv, flagdef:sub.32(val:i32(%21), const:i32(0xc))"
+      ]
+     },
+     {
+      "pc": 19980,
+      "asm": "\tb.hi\t#-0x44",
+      "il": [
+       "%22 = read nzcv",
+       "br b5"
+      ]
+     }
+    ]
+   ]
+  },
+  {
+   "entry_block": "b6",
+   "entry_pc": 19996,
+   "executions": 2,
+   "blocks": [
+    "b6",
+    "b7"
+   ],
+   "pcs": [
+    19996,
+    20000,
+    20004,
+    20008,
+    20012,
+    20016,
+    20020,
+    20024,
+    20028
+   ],
+   "regs_written": [
+    "11",
+    "12"
+   ],
+   "mem_reads": [
+    {
+     "size": 1,
+     "value": 1,
+     "count": 6
+    },
+    {
+     "size": 1,
+     "value": 0,
+     "count": 4
+    },
+    {
+     "size": 1,
+     "value": 5,
+     "count": 2
+    }
+   ],
+   "mem_writes": [
+    {
+     "size": 8,
+     "value": 5,
+     "count": 4
+    },
+    {
+     "size": 8,
+     "value": 4354685564936845346,
+     "count": 4
+    }
+   ],
+   "calls": {},
+   "examples": [
+    [
+     {
+      "pc": 19996,
+      "asm": "\tldrb\tw12, [x8, w10, uxtw]",
+      "il": [
+       "%29 = read x10",
+       "%30 = read x8",
+       "%31 = load:i8 add:i64(val:i64(%30), shl:i64(zext:i64(trunc:i32(val:i64(%29))), const:i64(0x0)))",
+       "write w12, zext:i32(val:i8(%31))"
+      ]
+     },
+     {
+      "pc": 20000,
+      "asm": "\tadd\tw11, w10, #0x1",
+      "il": [
+       "%32 = read w10",
+       "write w11, add:i32(val:i32(%32), const:i32(0x1))"
+      ]
+     },
+     {
+      "pc": 20004,
+      "asm": "\tcmp\tw11, w1",
+      "il": [
+       "%33 = read w11",
+       "%34 = read w1",
+       "write nzcv, flagdef:sub.32(val:i32(%33), shl:i32(val:i32(%34), const:i32(0x0)))"
+      ]
+     },
+     {
+      "pc": 20008,
+      "asm": "\tand\tx12, x12, #0x7",
+      "il": [
+       "%35 = read x12",
+       "write x12, and:i64(val:i64(%35), const:i64(0x7))"
+      ]
+     },
+     {
+      "pc": 20012,
+      "asm": "\tstr\tx0, [x2, x12, lsl #3]",
+      "il": [
+       "%36 = read x12",
+       "%37 = read x2",
+       "%38 = read x0",
+       "store:i64 add:i64(val:i64(%37), shl:i64(zext:i64(trunc:i64(val:i64(%36))), const:i64(0x3))), val:i64(%38)"
+      ]
+     },
+     {
+      "pc": 20016,
+      "asm": "\tb.hs\t#0x1c",
+      "il": [
+       "%39 = read nzcv",
+       "br b7"
+      ]
+     },
+     {
+      "pc": 19996,
+      "asm": "\tldrb\tw12, [x8, w10, uxtw]",
+      "il": [
+       "%29 = read x10",
+       "%30 = read x8",
+       "%31 = load:i8 add:i64(val:i64(%30), shl:i64(zext:i64(trunc:i32(val:i64(%29))), const:i64(0x0)))",
+       "write w12, zext:i32(val:i8(%31))"
+      ]
+     },
+     {
+      "pc": 20000,
+      "asm": "\tadd\tw11, w10, #0x1",
+      "il": [
+       "%32 = read w10",
+       "write w11, add:i32(val:i32(%32), const:i32(0x1))"
+      ]
+     },
+     {
+      "pc": 20004,
+      "asm": "\tcmp\tw11, w1",
+      "il": [
+       "%33 = read w11",
+       "%34 = read w1",
+       "write nzcv, flagdef:sub.32(val:i32(%33), shl:i32(val:i32(%34), const:i32(0x0)))"
+      ]
+     },
+     {
+      "pc": 20008,
+      "asm": "\tand\tx12, x12, #0x7",
+      "il": [
+       "%35 = read x12",
+       "write x12, and:i64(val:i64(%35), const:i64(0x7))"
+      ]
+     },
+     {
+      "pc": 20012,
+      "asm": "\tstr\tx0, [x2, x12, lsl #3]",
+      "il": [
+       "%36 = read x12",
+       "%37 = read x2",
+       "%38 = read x0",
+       "store:i64 add:i64(val:i64(%37), shl:i64(zext:i64(trunc:i64(val:i64(%36))), const:i64(0x3))), val:i64(%38)"
+      ]
+     },
+     {
+      "pc": 20016,
+      "asm": "\tb.hs\t#0x1c",
+      "il": [
+       "%39 = read nzcv",
+       "br b7"
+      ]
+     },
+     {
+      "pc": 19996,
+      "asm": "\tldrb\tw12, [x8, w10, uxtw]",
+      "il": [
+       "%29 = read x10",
+       "%30 = read x8",
+       "%31 = load:i8 add:i64(val:i64(%30), shl:i64(zext:i64(trunc:i32(val:i64(%29))), const:i64(0x0)))",
+       "write w12, zext:i32(val:i8(%31))"
+      ]
+     },
+     {
+      "pc": 20000,
+      "asm": "\tadd\tw11, w10, #0x1",
+      "il": [
+       "%32 = read w10",
+       "write w11, add:i32(val:i32(%32), const:i32(0x1))"
+      ]
+     },
+     {
+      "pc": 20004,
+      "asm": "\tcmp\tw11, w1",
+      "il": [
+       "%33 = read w11",
+       "%34 = read w1",
+       "write nzcv, flagdef:sub.32(val:i32(%33), shl:i32(val:i32(%34), const:i32(0x0)))"
+      ]
+     },
+     {
+      "pc": 20008,
+      "asm": "\tand\tx12, x12, #0x7",
+      "il": [
+       "%35 = read x12",
+       "write x12, and:i64(val:i64(%35), const:i64(0x7))"
+      ]
+     },
+     {
+      "pc": 20012,
+      "asm": "\tstr\tx0, [x2, x12, lsl #3]",
+      "il": [
+       "%36 = read x12",
+       "%37 = read x2",
+       "%38 = read x0",
+       "store:i64 add:i64(val:i64(%37), shl:i64(zext:i64(trunc:i64(val:i64(%36))), const:i64(0x3))), val:i64(%38)"
+      ]
+     },
+     {
+      "pc": 20016,
+      "asm": "\tb.hs\t#0x1c",
+      "il": [
+       "%39 = read nzcv",
+       "br b7"
+      ]
+     },
+     {
+      "pc": 19996,
+      "asm": "\tldrb\tw12, [x8, w10, uxtw]",
+      "il": [
+       "%29 = read x10",
+       "%30 = read x8",
+       "%31 = load:i8 add:i64(val:i64(%30), shl:i64(zext:i64(trunc:i32(val:i64(%29))), const:i64(0x0)))",
+       "write w12, zext:i32(val:i8(%31))"
+      ]
+     },
+     {
+      "pc": 20000,
+      "asm": "\tadd\tw11, w10, #0x1",
+      "il": [
+       "%32 = read w10",
+       "write w11, add:i32(val:i32(%32), const:i32(0x1))"
+      ]
+     },
+     {
+      "pc": 20004,
+      "asm": "\tcmp\tw11, w1",
+      "il": [
+       "%33 = read w11",
+       "%34 = read w1",
+       "write nzcv, flagdef:sub.32(val:i32(%33), shl:i32(val:i32(%34), const:i32(0x0)))"
+      ]
+     },
+     {
+      "pc": 20008,
+      "asm": "\tand\tx12, x12, #0x7",
+      "il": [
+       "%35 = read x12",
+       "write x12, and:i64(val:i64(%35), const:i64(0x7))"
+      ]
+     },
+     {
+      "pc": 20012,
+      "asm": "\tstr\tx0, [x2, x12, lsl #3]",
+      "il": [
+       "%36 = read x12",
+       "%37 = read x2",
+       "%38 = read x0",
+       "store:i64 add:i64(val:i64(%37), shl:i64(zext:i64(trunc:i64(val:i64(%36))), const:i64(0x3))), val:i64(%38)"
+      ]
+     },
+     {
+      "pc": 20016,
+      "asm": "\tb.hs\t#0x1c",
+      "il": [
+       "%39 = read nzcv",
+       "br b7"
+      ]
+     }
+    ],
+    [
+     {
+      "pc": 19996,
+      "asm": "\tldrb\tw12, [x8, w10, uxtw]",
+      "il": [
+       "%29 = read x10",
+       "%30 = read x8",
+       "%31 = load:i8 add:i64(val:i64(%30), shl:i64(zext:i64(trunc:i32(val:i64(%29))), const:i64(0x0)))",
+       "write w12, zext:i32(val:i8(%31))"
+      ]
+     },
+     {
+      "pc": 20000,
+      "asm": "\tadd\tw11, w10, #0x1",
+      "il": [
+       "%32 = read w10",
+       "write w11, add:i32(val:i32(%32), const:i32(0x1))"
+      ]
+     },
+     {
+      "pc": 20004,
+      "asm": "\tcmp\tw11, w1",
+      "il": [
+       "%33 = read w11",
+       "%34 = read w1",
+       "write nzcv, flagdef:sub.32(val:i32(%33), shl:i32(val:i32(%34), const:i32(0x0)))"
+      ]
+     },
+     {
+      "pc": 20008,
+      "asm": "\tand\tx12, x12, #0x7",
+      "il": [
+       "%35 = read x12",
+       "write x12, and:i64(val:i64(%35), const:i64(0x7))"
+      ]
+     },
+     {
+      "pc": 20012,
+      "asm": "\tstr\tx0, [x2, x12, lsl #3]",
+      "il": [
+       "%36 = read x12",
+       "%37 = read x2",
+       "%38 = read x0",
+       "store:i64 add:i64(val:i64(%37), shl:i64(zext:i64(trunc:i64(val:i64(%36))), const:i64(0x3))), val:i64(%38)"
+      ]
+     },
+     {
+      "pc": 20016,
+      "asm": "\tb.hs\t#0x1c",
+      "il": [
+       "%39 = read nzcv",
+       "br b7"
+      ]
+     },
+     {
+      "pc": 19996,
+      "asm": "\tldrb\tw12, [x8, w10, uxtw]",
+      "il": [
+       "%29 = read x10",
+       "%30 = read x8",
+       "%31 = load:i8 add:i64(val:i64(%30), shl:i64(zext:i64(trunc:i32(val:i64(%29))), const:i64(0x0)))",
+       "write w12, zext:i32(val:i8(%31))"
+      ]
+     },
+     {
+      "pc": 20000,
+      "asm": "\tadd\tw11, w10, #0x1",
+      "il": [
+       "%32 = read w10",
+       "write w11, add:i32(val:i32(%32), const:i32(0x1))"
+      ]
+     },
+     {
+      "pc": 20004,
+      "asm": "\tcmp\tw11, w1",
+      "il": [
+       "%33 = read w11",
+       "%34 = read w1",
+       "write nzcv, flagdef:sub.32(val:i32(%33), shl:i32(val:i32(%34), const:i32(0x0)))"
+      ]
+     },
+     {
+      "pc": 20008,
+      "asm": "\tand\tx12, x12, #0x7",
+      "il": [
+       "%35 = read x12",
+       "write x12, and:i64(val:i64(%35), const:i64(0x7))"
+      ]
+     },
+     {
+      "pc": 20012,
+      "asm": "\tstr\tx0, [x2, x12, lsl #3]",
+      "il": [
+       "%36 = read x12",
+       "%37 = read x2",
+       "%38 = read x0",
+       "store:i64 add:i64(val:i64(%37), shl:i64(zext:i64(trunc:i64(val:i64(%36))), const:i64(0x3))), val:i64(%38)"
+      ]
+     },
+     {
+      "pc": 20016,
+      "asm": "\tb.hs\t#0x1c",
+      "il": [
+       "%39 = read nzcv",
+       "br b7"
+      ]
+     },
+     {
+      "pc": 19996,
+      "asm": "\tldrb\tw12, [x8, w10, uxtw]",
+      "il": [
+       "%29 = read x10",
+       "%30 = read x8",
+       "%31 = load:i8 add:i64(val:i64(%30), shl:i64(zext:i64(trunc:i32(val:i64(%29))), const:i64(0x0)))",
+       "write w12, zext:i32(val:i8(%31))"
+      ]
+     },
+     {
+      "pc": 20000,
+      "asm": "\tadd\tw11, w10, #0x1",
+      "il": [
+       "%32 = read w10",
+       "write w11, add:i32(val:i32(%32), const:i32(0x1))"
+      ]
+     },
+     {
+      "pc": 20004,
+      "asm": "\tcmp\tw11, w1",
+      "il": [
+       "%33 = read w11",
+       "%34 = read w1",
+       "write nzcv, flagdef:sub.32(val:i32(%33), shl:i32(val:i32(%34), const:i32(0x0)))"
+      ]
+     },
+     {
+      "pc": 20008,
+      "asm": "\tand\tx12, x12, #0x7",
+      "il": [
+       "%35 = read x12",
+       "write x12, and:i64(val:i64(%35), const:i64(0x7))"
+      ]
+     },
+     {
+      "pc": 20012,
+      "asm": "\tstr\tx0, [x2, x12, lsl #3]",
+      "il": [
+       "%36 = read x12",
+       "%37 = read x2",
+       "%38 = read x0",
+       "store:i64 add:i64(val:i64(%37), shl:i64(zext:i64(trunc:i64(val:i64(%36))), const:i64(0x3))), val:i64(%38)"
+      ]
+     },
+     {
+      "pc": 20016,
+      "asm": "\tb.hs\t#0x1c",
+      "il": [
+       "%39 = read nzcv",
+       "br b7"
+      ]
+     },
+     {
+      "pc": 19996,
+      "asm": "\tldrb\tw12, [x8, w10, uxtw]",
+      "il": [
+       "%29 = read x10",
+       "%30 = read x8",
+       "%31 = load:i8 add:i64(val:i64(%30), shl:i64(zext:i64(trunc:i32(val:i64(%29))), const:i64(0x0)))",
+       "write w12, zext:i32(val:i8(%31))"
+      ]
+     },
+     {
+      "pc": 20000,
+      "asm": "\tadd\tw11, w10, #0x1",
+      "il": [
+       "%32 = read w10",
+       "write w11, add:i32(val:i32(%32), const:i32(0x1))"
+      ]
+     },
+     {
+      "pc": 20004,
+      "asm": "\tcmp\tw11, w1",
+      "il": [
+       "%33 = read w11",
+       "%34 = read w1",
+       "write nzcv, flagdef:sub.32(val:i32(%33), shl:i32(val:i32(%34), const:i32(0x0)))"
+      ]
+     },
+     {
+      "pc": 20008,
+      "asm": "\tand\tx12, x12, #0x7",
+      "il": [
+       "%35 = read x12",
+       "write x12, and:i64(val:i64(%35), const:i64(0x7))"
+      ]
+     },
+     {
+      "pc": 20012,
+      "asm": "\tstr\tx0, [x2, x12, lsl #3]",
+      "il": [
+       "%36 = read x12",
+       "%37 = read x2",
+       "%38 = read x0",
+       "store:i64 add:i64(val:i64(%37), shl:i64(zext:i64(trunc:i64(val:i64(%36))), const:i64(0x3))), val:i64(%38)"
+      ]
+     },
+     {
+      "pc": 20016,
+      "asm": "\tb.hs\t#0x1c",
+      "il": [
+       "%39 = read nzcv",
+       "br b7"
+      ]
+     }
+    ]
+   ]
+  },
+  {
+   "entry_block": "b9",
+   "entry_pc": 20044,
+   "executions": 1,
+   "blocks": [
+    "b9"
+   ],
+   "pcs": [
+    20044
+   ],
+   "regs_written": [],
+   "mem_reads": [],
+   "mem_writes": [],
+   "calls": {},
+   "examples": [
+    [
+     {
+      "pc": 20044,
+      "asm": "\tret",
+      "il": [
+       "ret"
+      ]
+     },
+     {
+      "pc": 20044,
+      "asm": "\tret",
+      "il": [
+       "ret"
+      ]
+     }
+    ]
+   ]
+  },
+  {
+   "entry_block": "b10",
+   "entry_pc": 20048,
+   "executions": 1,
+   "blocks": [
+    "b10",
+    "b4"
+   ],
+   "pcs": [
+    19968,
+    19972,
+    19976,
+    19980,
+    20048,
+    20052,
+    20056,
+    20060,
+    20064,
+    20068
+   ],
+   "regs_written": [
+    "11",
+    "12"
+   ],
+   "mem_reads": [
+    {
+     "size": 1,
+     "value": 1,
+     "count": 2
+    },
+    {
+     "size": 8,
+     "value": 4354685564936845346,
+     "count": 2
+    },
+    {
+     "size": 1,
+     "value": 4,
+     "count": 2
+    },
+    {
+     "size": 1,
+     "value": 2,
+     "count": 1
+    },
+    {
+     "size": 1,
+     "value": 3,
+     "count": 1
+    },
+    {
+     "size": 1,
+     "value": 0,
+     "count": 1
+    }
+   ],
+   "mem_writes": [],
+   "calls": {},
+   "examples": [
+    [
+     {
+      "pc": 20048,
+      "asm": "\tldrb\tw12, [x8, w10, uxtw]",
+      "il": [
+       "%50 = read x10",
+       "%51 = read x8",
+       "%52 = load:i8 add:i64(val:i64(%51), shl:i64(zext:i64(trunc:i32(val:i64(%50))), const:i64(0x0)))",
+       "write w12, zext:i32(val:i8(%52))"
+      ]
+     },
+     {
+      "pc": 20052,
+      "asm": "\tadd\tw11, w10, #0x1",
+      "il": [
+       "%53 = read w10",
+       "write w11, add:i32(val:i32(%53), const:i32(0x1))"
+      ]
+     },
+     {
+      "pc": 20056,
+      "asm": "\tcmp\tw11, w1",
+      "il": [
+       "%54 = read w11",
+       "%55 = read w1",
+       "write nzcv, flagdef:sub.32(val:i32(%54), shl:i32(val:i32(%55), const:i32(0x0)))"
+      ]
+     },
+     {
+      "pc": 20060,
+      "asm": "\tand\tx12, x12, #0x7",
+      "il": [
+       "%56 = read x12",
+       "write x12, and:i64(val:i64(%56), const:i64(0x7))"
+      ]
+     },
+     {
+      "pc": 20064,
+      "asm": "\tldr\tx0, [x2, x12, lsl #3]",
+      "il": [
+       "%57 = read x12",
+       "%58 = read x2",
+       "%59 = load:i64 add:i64(val:i64(%58), shl:i64(zext:i64(trunc:i64(val:i64(%57))), const:i64(0x3)))",
+       "write x0, val:i64(%59)"
+      ]
+     },
+     {
+      "pc": 20068,
+      "asm": "\tb.lo\t#-0x64",
+      "il": [
+       "%60 = read nzcv",
+       "br b4"
+      ]
+     },
+     {
+      "pc": 20048,
+      "asm": "\tldrb\tw12, [x8, w10, uxtw]",
+      "il": [
+       "%50 = read x10",
+       "%51 = read x8",
+       "%52 = load:i8 add:i64(val:i64(%51), shl:i64(zext:i64(trunc:i32(val:i64(%50))), const:i64(0x0)))",
+       "write w12, zext:i32(val:i8(%52))"
+      ]
+     },
+     {
+      "pc": 20052,
+      "asm": "\tadd\tw11, w10, #0x1",
+      "il": [
+       "%53 = read w10",
+       "write w11, add:i32(val:i32(%53), const:i32(0x1))"
+      ]
+     },
+     {
+      "pc": 20056,
+      "asm": "\tcmp\tw11, w1",
+      "il": [
+       "%54 = read w11",
+       "%55 = read w1",
+       "write nzcv, flagdef:sub.32(val:i32(%54), shl:i32(val:i32(%55), const:i32(0x0)))"
+      ]
+     },
+     {
+      "pc": 20060,
+      "asm": "\tand\tx12, x12, #0x7",
+      "il": [
+       "%56 = read x12",
+       "write x12, and:i64(val:i64(%56), const:i64(0x7))"
+      ]
+     },
+     {
+      "pc": 20064,
+      "asm": "\tldr\tx0, [x2, x12, lsl #3]",
+      "il": [
+       "%57 = read x12",
+       "%58 = read x2",
+       "%59 = load:i64 add:i64(val:i64(%58), shl:i64(zext:i64(trunc:i64(val:i64(%57))), const:i64(0x3)))",
+       "write x0, val:i64(%59)"
+      ]
+     },
+     {
+      "pc": 20068,
+      "asm": "\tb.lo\t#-0x64",
+      "il": [
+       "%60 = read nzcv",
+       "br b4"
+      ]
+     },
+     {
+      "pc": 19968,
+      "asm": "\tldrb\tw11, [x8, w11, uxtw]",
+      "il": [
+       "%18 = read x11",
+       "%19 = read x8",
+       "%20 = load:i8 add:i64(val:i64(%19), shl:i64(zext:i64(trunc:i32(val:i64(%18))), const:i64(0x0)))",
+       "write w11, zext:i32(val:i8(%20))"
+      ]
+     },
+     {
+      "pc": 19972,
+      "asm": "\tmov\tw12, #0x2",
+      "il": [
+       "write w12, const:i32(0x2)"
+      ]
+     },
+     {
+      "pc": 19976,
+      "asm": "\tcmp\tw11, #0xc",
+      "il": [
+       "%21 = read w11",
+       "write nzcv, flagdef:sub.32(val:i32(%21), const:i32(0xc))"
+      ]
+     },
+     {
+      "pc": 19980,
+      "asm": "\tb.hi\t#-0x44",
+      "il": [
+       "%22 = read nzcv",
+       "br b5"
+      ]
+     },
+     {
+      "pc": 19968,
+      "asm": "\tldrb\tw11, [x8, w11, uxtw]",
+      "il": [
+       "%18 = read x11",
+       "%19 = read x8",
+       "%20 = load:i8 add:i64(val:i64(%19), shl:i64(zext:i64(trunc:i32(val:i64(%18))), const:i64(0x0)))",
+       "write w11, zext:i32(val:i8(%20))"
+      ]
+     },
+     {
+      "pc": 19972,
+      "asm": "\tmov\tw12, #0x2",
+      "il": [
+       "write w12, const:i32(0x2)"
+      ]
+     },
+     {
+      "pc": 19976,
+      "asm": "\tcmp\tw11, #0xc",
+      "il": [
+       "%21 = read w11",
+       "write nzcv, flagdef:sub.32(val:i32(%21), const:i32(0xc))"
+      ]
+     },
+     {
+      "pc": 19980,
+      "asm": "\tb.hi\t#-0x44",
+      "il": [
+       "%22 = read nzcv",
+       "br b5"
+      ]
+     },
+     {
+      "pc": 19968,
+      "asm": "\tldrb\tw11, [x8, w11, uxtw]",
+      "il": [
+       "%18 = read x11",
+       "%19 = read x8",
+       "%20 = load:i8 add:i64(val:i64(%19), shl:i64(zext:i64(trunc:i32(val:i64(%18))), const:i64(0x0)))",
+       "write w11, zext:i32(val:i8(%20))"
+      ]
+     },
+     {
+      "pc": 19972,
+      "asm": "\tmov\tw12, #0x2",
+      "il": [
+       "write w12, const:i32(0x2)"
+      ]
+     },
+     {
+      "pc": 19976,
+      "asm": "\tcmp\tw11, #0xc",
+      "il": [
+       "%21 = read w11",
+       "write nzcv, flagdef:sub.32(val:i32(%21), const:i32(0xc))"
+      ]
+     },
+     {
+      "pc": 19980,
+      "asm": "\tb.hi\t#-0x44",
+      "il": [
+       "%22 = read nzcv",
+       "br b5"
+      ]
+     }
+    ]
+   ]
+  },
+  {
+   "entry_block": "b11",
+   "entry_pc": 20108,
+   "executions": 1,
+   "blocks": [
+    "b11",
+    "b4"
+   ],
+   "pcs": [
+    19968,
+    19972,
+    19976,
+    19980,
+    20108,
+    20112,
+    20116,
+    20120,
+    20124,
+    20128,
+    20132
+   ],
+   "regs_written": [
+    "0",
+    "11",
+    "12"
+   ],
+   "mem_reads": [
+    {
+     "size": 1,
+     "value": 0,
+     "count": 3
+    },
+    {
+     "size": 8,
+     "value": 5,
+     "count": 2
+    },
+    {
+     "size": 1,
+     "value": 4,
+     "count": 2
+    },
+    {
+     "size": 1,
+     "value": 2,
+     "count": 1
+    },
+    {
+     "size": 1,
+     "value": 3,
+     "count": 1
+    }
+   ],
+   "mem_writes": [],
+   "calls": {},
+   "examples": [
+    [
+     {
+      "pc": 20108,
+      "asm": "\tldrb\tw11, [x8, w10, uxtw]",
+      "il": [
+       "%61 = read x10",
+       "%62 = read x8",
+       "%63 = load:i8 add:i64(val:i64(%62), shl:i64(zext:i64(trunc:i32(val:i64(%61))), const:i64(0x0)))",
+       "write w11, zext:i32(val:i8(%63))"
+      ]
+     },
+     {
+      "pc": 20112,
+      "asm": "\tand\tx12, x11, #0x7",
+      "il": [
+       "%64 = read x11",
+       "write x12, and:i64(val:i64(%64), const:i64(0x7))"
+      ]
+     },
+     {
+      "pc": 20116,
+      "asm": "\tadd\tw11, w10, #0x1",
+      "il": [
+       "%65 = read w10",
+       "write w11, add:i32(val:i32(%65), const:i32(0x1))"
+      ]
+     },
+     {
+      "pc": 20120,
+      "asm": "\tldr\tx12, [x2, x12, lsl #3]",
+      "il": [
+       "%66 = read x12",
+       "%67 = read x2",
+       "%68 = load:i64 add:i64(val:i64(%67), shl:i64(zext:i64(trunc:i64(val:i64(%66))), const:i64(0x3)))",
+       "write x12, val:i64(%68)"
+      ]
+     },
+     {
+      "pc": 20124,
+      "asm": "\tcmp\tw11, w1",
+      "il": [
+       "%69 = read w11",
+       "%70 = read w1",
+       "write nzcv, flagdef:sub.32(val:i32(%69), shl:i32(val:i32(%70), const:i32(0x0)))"
+      ]
+     },
+     {
+      "pc": 20128,
+      "asm": "\tadd\tx0, x12, x0",
+      "il": [
+       "%71 = read x12",
+       "%72 = read x0",
+       "write x0, add:i64(val:i64(%71), shl:i64(val:i64(%72), const:i64(0x0)))"
+      ]
+     },
+     {
+      "pc": 20132,
+      "asm": "\tb.lo\t#-0xa4",
+      "il": [
+       "%73 = read nzcv",
+       "br b4"
+      ]
+     },
+     {
+      "pc": 20108,
+      "asm": "\tldrb\tw11, [x8, w10, uxtw]",
+      "il": [
+       "%61 = read x10",
+       "%62 = read x8",
+       "%63 = load:i8 add:i64(val:i64(%62), shl:i64(zext:i64(trunc:i32(val:i64(%61))), const:i64(0x0)))",
+       "write w11, zext:i32(val:i8(%63))"
+      ]
+     },
+     {
+      "pc": 20112,
+      "asm": "\tand\tx12, x11, #0x7",
+      "il": [
+       "%64 = read x11",
+       "write x12, and:i64(val:i64(%64), const:i64(0x7))"
+      ]
+     },
+     {
+      "pc": 20116,
+      "asm": "\tadd\tw11, w10, #0x1",
+      "il": [
+       "%65 = read w10",
+       "write w11, add:i32(val:i32(%65), const:i32(0x1))"
+      ]
+     },
+     {
+      "pc": 20120,
+      "asm": "\tldr\tx12, [x2, x12, lsl #3]",
+      "il": [
+       "%66 = read x12",
+       "%67 = read x2",
+       "%68 = load:i64 add:i64(val:i64(%67), shl:i64(zext:i64(trunc:i64(val:i64(%66))), const:i64(0x3)))",
+       "write x12, val:i64(%68)"
+      ]
+     },
+     {
+      "pc": 20124,
+      "asm": "\tcmp\tw11, w1",
+      "il": [
+       "%69 = read w11",
+       "%70 = read w1",
+       "write nzcv, flagdef:sub.32(val:i32(%69), shl:i32(val:i32(%70), const:i32(0x0)))"
+      ]
+     },
+     {
+      "pc": 20128,
+      "asm": "\tadd\tx0, x12, x0",
+      "il": [
+       "%71 = read x12",
+       "%72 = read x0",
+       "write x0, add:i64(val:i64(%71), shl:i64(val:i64(%72), const:i64(0x0)))"
+      ]
+     },
+     {
+      "pc": 20132,
+      "asm": "\tb.lo\t#-0xa4",
+      "il": [
+       "%73 = read nzcv",
+       "br b4"
+      ]
+     },
+     {
+      "pc": 19968,
+      "asm": "\tldrb\tw11, [x8, w11, uxtw]",
+      "il": [
+       "%18 = read x11",
+       "%19 = read x8",
+       "%20 = load:i8 add:i64(val:i64(%19), shl:i64(zext:i64(trunc:i32(val:i64(%18))), const:i64(0x0)))",
+       "write w11, zext:i32(val:i8(%20))"
+      ]
+     },
+     {
+      "pc": 19972,
+      "asm": "\tmov\tw12, #0x2",
+      "il": [
+       "write w12, const:i32(0x2)"
+      ]
+     },
+     {
+      "pc": 19976,
+      "asm": "\tcmp\tw11, #0xc",
+      "il": [
+       "%21 = read w11",
+       "write nzcv, flagdef:sub.32(val:i32(%21), const:i32(0xc))"
+      ]
+     },
+     {
+      "pc": 19980,
+      "asm": "\tb.hi\t#-0x44",
+      "il": [
+       "%22 = read nzcv",
+       "br b5"
+      ]
+     },
+     {
+      "pc": 19968,
+      "asm": "\tldrb\tw11, [x8, w11, uxtw]",
+      "il": [
+       "%18 = read x11",
+       "%19 = read x8",
+       "%20 = load:i8 add:i64(val:i64(%19), shl:i64(zext:i64(trunc:i32(val:i64(%18))), const:i64(0x0)))",
+       "write w11, zext:i32(val:i8(%20))"
+      ]
+     },
+     {
+      "pc": 19972,
+      "asm": "\tmov\tw12, #0x2",
+      "il": [
+       "write w12, const:i32(0x2)"
+      ]
+     },
+     {
+      "pc": 19976,
+      "asm": "\tcmp\tw11, #0xc",
+      "il": [
+       "%21 = read w11",
+       "write nzcv, flagdef:sub.32(val:i32(%21), const:i32(0xc))"
+      ]
+     },
+     {
+      "pc": 19980,
+      "asm": "\tb.hi\t#-0x44",
+      "il": [
+       "%22 = read nzcv",
+       "br b5"
+      ]
+     },
+     {
+      "pc": 19968,
+      "asm": "\tldrb\tw11, [x8, w11, uxtw]",
+      "il": [
+       "%18 = read x11",
+       "%19 = read x8",
+       "%20 = load:i8 add:i64(val:i64(%19), shl:i64(zext:i64(trunc:i32(val:i64(%18))), const:i64(0x0)))",
+       "write w11, zext:i32(val:i8(%20))"
+      ]
+     },
+     {
+      "pc": 19972,
+      "asm": "\tmov\tw12, #0x2",
+      "il": [
+       "write w12, const:i32(0x2)"
+      ]
+     }
+    ]
+   ]
+  },
+  {
+   "entry_block": "b12",
+   "entry_pc": 20140,
+   "executions": 1,
+   "blocks": [
+    "b12",
+    "b4"
+   ],
+   "pcs": [
+    19968,
+    19972,
+    19976,
+    19980,
+    20140,
+    20144,
+    20148,
+    20152,
+    20156,
+    20160,
+    20164,
+    20168,
+    20172,
+    20176
+   ],
+   "regs_written": [
+    "0",
+    "11",
+    "12"
+   ],
+   "mem_reads": [
+    {
+     "size": 1,
+     "value": 2,
+     "count": 3
+    },
+    {
+     "size": 1,
+     "value": 4,
+     "count": 2
+    },
+    {
+     "size": 1,
+     "value": 3,
+     "count": 1
+    },
+    {
+     "size": 1,
+     "value": 0,
+     "count": 1
+    }
+   ],
+   "mem_writes": [],
+   "calls": {},
+   "examples": [
+    [
+     {
+      "pc": 20140,
+      "asm": "\tmov\tx12, #0x7c15",
+      "il": [
+       "write x12, const:i64(0x7c15)"
+      ]
+     },
+     {
+      "pc": 20144,
+      "asm": "\tldrb\tw11, [x8, w10, uxtw]",
+      "il": [
+       "%74 = read x10",
+       "%75 = read x8",
+       "%76 = load:i8 add:i64(val:i64(%75), shl:i64(zext:i64(trunc:i32(val:i64(%74))), const:i64(0x0)))",
+       "write w11, zext:i32(val:i8(%76))"
+      ]
+     },
+     {
+      "pc": 20148,
+      "asm": "\tmovk\tx12, #0x7f4a, lsl #16",
+      "il": [
+       "%77 = read x12",
+       "write x12, or:i64(and:i64(val:i64(%77), const:i64(0xffffffff0000ffff)), const:i64(0x7f4a0000))"
+      ]
+     },
+     {
+      "pc": 20152,
+      "asm": "\tmovk\tx12, #0x79b9, lsl #32",
+      "il": [
+       "%78 = read x12",
+       "write x12, or:i64(and:i64(val:i64(%78), const:i64(0xffff0000ffffffff)), const:i64(0x79b900000000))"
+      ]
+     },
+     {
+      "pc": 20156,
+      "asm": "\tmovk\tx12, #0x9e37, lsl #48",
+      "il": [
+       "%79 = read x12",
+       "write x12, or:i64(and:i64(val:i64(%79), const:i64(0xffffffffffff)), const:i64(0x9e37000000000000))"
+      ]
+     },
+     {
+      "pc": 20160,
+      "asm": "\tmul\tx12, x11, x12",
+      "il": [
+       "%80 = read x11",
+       "%81 = read x12",
+       "write x12, mul:i64(val:i64(%80), val:i64(%81))"
+      ]
+     },
+     {
+      "pc": 20164,
+      "asm": "\tadd\tw11, w10, #0x1",
+      "il": [
+       "%82 = read w10",
+       "write w11, add:i32(val:i32(%82), const:i32(0x1))"
+      ]
+     },
+     {
+      "pc": 20168,
+      "asm": "\tcmp\tw11, w1",
+      "il": [
+       "%83 = read w11",
+       "%84 = read w1",
+       "write nzcv, flagdef:sub.32(val:i32(%83), shl:i32(val:i32(%84), const:i32(0x0)))"
+      ]
+     },
+     {
+      "pc": 20172,
+      "asm": "\teor\tx0, x12, x0",
+      "il": [
+       "%85 = read x12",
+       "%86 = read x0",
+       "write x0, xor:i64(val:i64(%85), shl:i64(val:i64(%86), const:i64(0x0)))"
+      ]
+     },
+     {
+      "pc": 20176,
+      "asm": "\tb.lo\t#-0xd0",
+      "il": [
+       "%87 = read nzcv",
+       "br b4"
+      ]
+     },
+     {
+      "pc": 20140,
+      "asm": "\tmov\tx12, #0x7c15",
+      "il": [
+       "write x12, const:i64(0x7c15)"
+      ]
+     },
+     {
+      "pc": 20144,
+      "asm": "\tldrb\tw11, [x8, w10, uxtw]",
+      "il": [
+       "%74 = read x10",
+       "%75 = read x8",
+       "%76 = load:i8 add:i64(val:i64(%75), shl:i64(zext:i64(trunc:i32(val:i64(%74))), const:i64(0x0)))",
+       "write w11, zext:i32(val:i8(%76))"
+      ]
+     },
+     {
+      "pc": 20148,
+      "asm": "\tmovk\tx12, #0x7f4a, lsl #16",
+      "il": [
+       "%77 = read x12",
+       "write x12, or:i64(and:i64(val:i64(%77), const:i64(0xffffffff0000ffff)), const:i64(0x7f4a0000))"
+      ]
+     },
+     {
+      "pc": 20152,
+      "asm": "\tmovk\tx12, #0x79b9, lsl #32",
+      "il": [
+       "%78 = read x12",
+       "write x12, or:i64(and:i64(val:i64(%78), const:i64(0xffff0000ffffffff)), const:i64(0x79b900000000))"
+      ]
+     },
+     {
+      "pc": 20156,
+      "asm": "\tmovk\tx12, #0x9e37, lsl #48",
+      "il": [
+       "%79 = read x12",
+       "write x12, or:i64(and:i64(val:i64(%79), const:i64(0xffffffffffff)), const:i64(0x9e37000000000000))"
+      ]
+     },
+     {
+      "pc": 20160,
+      "asm": "\tmul\tx12, x11, x12",
+      "il": [
+       "%80 = read x11",
+       "%81 = read x12",
+       "write x12, mul:i64(val:i64(%80), val:i64(%81))"
+      ]
+     },
+     {
+      "pc": 20164,
+      "asm": "\tadd\tw11, w10, #0x1",
+      "il": [
+       "%82 = read w10",
+       "write w11, add:i32(val:i32(%82), const:i32(0x1))"
+      ]
+     },
+     {
+      "pc": 20168,
+      "asm": "\tcmp\tw11, w1",
+      "il": [
+       "%83 = read w11",
+       "%84 = read w1",
+       "write nzcv, flagdef:sub.32(val:i32(%83), shl:i32(val:i32(%84), const:i32(0x0)))"
+      ]
+     },
+     {
+      "pc": 20172,
+      "asm": "\teor\tx0, x12, x0",
+      "il": [
+       "%85 = read x12",
+       "%86 = read x0",
+       "write x0, xor:i64(val:i64(%85), shl:i64(val:i64(%86), const:i64(0x0)))"
+      ]
+     },
+     {
+      "pc": 20176,
+      "asm": "\tb.lo\t#-0xd0",
+      "il": [
+       "%87 = read nzcv",
+       "br b4"
+      ]
+     },
+     {
+      "pc": 19968,
+      "asm": "\tldrb\tw11, [x8, w11, uxtw]",
+      "il": [
+       "%18 = read x11",
+       "%19 = read x8",
+       "%20 = load:i8 add:i64(val:i64(%19), shl:i64(zext:i64(trunc:i32(val:i64(%18))), const:i64(0x0)))",
+       "write w11, zext:i32(val:i8(%20))"
+      ]
+     },
+     {
+      "pc": 19972,
+      "asm": "\tmov\tw12, #0x2",
+      "il": [
+       "write w12, const:i32(0x2)"
+      ]
+     },
+     {
+      "pc": 19976,
+      "asm": "\tcmp\tw11, #0xc",
+      "il": [
+       "%21 = read w11",
+       "write nzcv, flagdef:sub.32(val:i32(%21), const:i32(0xc))"
+      ]
+     },
+     {
+      "pc": 19980,
+      "asm": "\tb.hi\t#-0x44",
+      "il": [
+       "%22 = read nzcv",
+       "br b5"
+      ]
+     }
+    ]
+   ]
+  }
+ ],
+ "stats": {
+  "dispatchers": 3,
+  "handlers": 6,
+  "invocations": 1
+ }
+}

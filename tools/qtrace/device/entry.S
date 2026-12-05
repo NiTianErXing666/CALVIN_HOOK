@@ -17,7 +17,10 @@
     .type   qtrace_entry_common, %function
 qtrace_entry_common:
     bti     jc
-    sub     sp, sp, #272
+    // The per-target thunk pushed an 80-byte frame with the caller's
+    // x9..x17 (it needs x9/x10 for desc/entry itself). Save the rest of the
+    // entry state below it, then recover those registers into the context.
+    sub     sp, sp, #352
     stp     q0, q1, [sp, #0]
     stp     q2, q3, [sp, #32]
     stp     q4, q5, [sp, #64]
@@ -28,14 +31,26 @@ qtrace_entry_common:
     stp     x6, x7, [sp, #176]
     str     x8, [sp, #192]
     str     x18, [sp, #200]
-    str     x9, [sp, #264]           // TargetDesc*
+    str     x9, [sp, #264]           // TargetDesc* (thunk clobbered x9)
     stp     x29, x30, [sp, #208]
-    add     x10, sp, #272
-    str     x10, [sp, #224]          // sp at entry (the caller's stack)
+    add     x10, sp, #432            // caller sp = ctx + 352 + 80
+    str     x10, [sp, #224]
     mrs     x10, fpcr
     str     x10, [sp, #232]
     mrs     x10, fpsr
     str     x10, [sp, #240]
+
+    // Recover the caller's x9..x17 from the thunk's frame (ctx + 352).
+    ldr     x10, [sp, #352]
+    str     x10, [sp, #272]
+    ldp     x10, x11, [sp, #360]
+    stp     x10, x11, [sp, #280]
+    ldp     x10, x11, [sp, #376]
+    stp     x10, x11, [sp, #296]
+    ldp     x10, x11, [sp, #392]
+    stp     x10, x11, [sp, #312]
+    ldp     x10, x11, [sp, #408]
+    stp     x10, x11, [sp, #328]
 
     // Ask for the dispatch stack top (0 means "already inside a dispatch, stay
     // on the current stack"). Clobbers x0-x18, but they are saved in the ctx.
@@ -49,25 +64,35 @@ qtrace_entry_common:
     ldr     x10, [x9, #248]          // action
     cbnz    x10, .Lqtrace_call_orig
 
-    // Traced: return x0/x1 and v0-v3 from the VM state, restore x18 and the
-    // FP control registers the caller expects to be preserved.
+    // Traced: return x0/x1 and v0-v3 from the VM state, restore x18, the FP
+    // control registers and the caller-saved x9..x17.
     ldr     x10, [x9, #224]
+    mov     sp, x10
     ldr     x18, [x9, #200]
     ldr     x11, [x9, #232]
     msr     fpcr, x11
     ldr     x11, [x9, #240]
     msr     fpsr, x11
     ldr     x29, [x9, #208]
-    ldr     x30, [x9, #216]
     ldp     x0, x1, [x9, #128]
     ldp     q0, q1, [x9, #0]
     ldp     q2, q3, [x9, #32]
-    mov     sp, x10
+    ldr     x16, [x9, #320]
+    ldr     x17, [x9, #328]
+    ldp     x14, x15, [x9, #312]
+    ldp     x12, x13, [x9, #296]
+    ldp     x10, x11, [x9, #280]
+    mov     x30, x9
+    ldr     x9, [x30, #272]
+    ldr     x30, [x30, #216]
     ret
 
-    // Reentrant call: run the original code natively.
+    // Reentrant call: run the original code natively. x9 becomes the jump
+    // target (it is the one caller register the thunk cannot hand back
+    // without a scratch); x10..x17 are restored, notably x16 (token entry).
 .Lqtrace_call_orig:
     ldr     x10, [x9, #224]
+    mov     sp, x10
     ldr     x29, [x9, #208]
     ldr     x30, [x9, #216]
     ldr     x8, [x9, #192]
@@ -80,9 +105,13 @@ qtrace_entry_common:
     ldp     x2, x3, [x9, #144]
     ldp     x4, x5, [x9, #160]
     ldp     x6, x7, [x9, #176]
-    ldr     x11, [x9, #256]          // original trampoline
-    mov     sp, x10
-    br      x11
+    ldr     x16, [x9, #320]
+    ldr     x17, [x9, #328]
+    ldp     x14, x15, [x9, #312]
+    ldp     x12, x13, [x9, #296]
+    ldp     x10, x11, [x9, #280]
+    ldr     x9, [x9, #256]           // original trampoline
+    br      x9
 
     .size qtrace_entry_common, .-qtrace_entry_common
 

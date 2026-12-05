@@ -99,6 +99,13 @@ Counts ParseFile(const char* path, uint64_t* size) {
                     !r.Str(&a) || !r.Str(&b) || !r.Str(&d) || !r.Str(&e)) {
                     goto done;
                 }
+                if (ver >= 2) {
+                    uint64_t base = 0, tramp = 0;
+                    uint32_t off = 0, patch = 0;
+                    if (!r.U64(&base) || !r.U64(&tramp) || !r.U32(&off) || !r.U32(&patch)) {
+                        goto done;
+                    }
+                }
                 c.meta++;
                 break;
             }

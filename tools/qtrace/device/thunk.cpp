@@ -35,10 +35,15 @@ void EmitLoadImm(uint32_t* out, int rd, uint64_t value) {
 }  // namespace
 
 void* BuildEntryThunk(const void* desc, const void* entry_common, uint64_t near, size_t* size) {
-    // bti jc; movz/movk x9, #desc; movz/movk x10, #entry; br x10
-    // The bti matters: the hook gate reaches this block with an indirect
-    // branch and the process may enforce BTI.
-    constexpr size_t kCodeSize = 10 * sizeof(uint32_t);
+    // bti jc; sub sp,#80; save x9..x17; movz/movk x9,#desc;
+    // movz/movk x10,#entry; br x10
+    //
+    // x9/x10 are needed to reach the common entry, so the caller's x9..x17
+    // are parked in an 80-byte stack frame that qtrace_entry_common reads
+    // back. Token-based protectors (VMPacker) pass state in x16 and break if
+    // it is not restored. The bti matters: the hook gate reaches this block
+    // with an indirect branch and the process may enforce BTI.
+    constexpr size_t kCodeSize = 16 * sizeof(uint32_t);
     ExecMemoryAllocator& alloc = ExecMemoryAllocator::Shared();
     void* mem = nullptr;
     if (near != 0) {
@@ -47,11 +52,17 @@ void* BuildEntryThunk(const void* desc, const void* entry_common, uint64_t near,
     if (mem == nullptr) mem = alloc.AllocAnywhere(kCodeSize);
     if (mem == nullptr) return nullptr;
 
-    uint32_t code[10];
+    uint32_t code[16];
     code[0] = kBtiJC;
-    EmitLoadImm(code + 1, 9, reinterpret_cast<uint64_t>(desc));
-    EmitLoadImm(code + 5, 10, reinterpret_cast<uint64_t>(entry_common));
-    code[9] = BrX(10);
+    code[1] = 0xD10143FF;  // sub sp, sp, #80
+    code[2] = 0xA9002BE9;  // stp x9, x10, [sp]
+    code[3] = 0xA90133EB;  // stp x11, x12, [sp, #16]
+    code[4] = 0xA9023BED;  // stp x13, x14, [sp, #32]
+    code[5] = 0xA90343EF;  // stp x15, x16, [sp, #48]
+    code[6] = 0xF90023F1;  // str x17, [sp, #64]
+    EmitLoadImm(code + 7, 9, reinterpret_cast<uint64_t>(desc));
+    EmitLoadImm(code + 11, 10, reinterpret_cast<uint64_t>(entry_common));
+    code[15] = BrX(10);
 
     if (!alloc.Write(mem, code, sizeof(code))) return nullptr;
     if (size != nullptr) *size = kCodeSize;

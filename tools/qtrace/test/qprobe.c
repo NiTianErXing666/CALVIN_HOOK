@@ -3,6 +3,7 @@
 // (adb shell) or as an injected payload.
 #include <dlfcn.h>
 #include <pthread.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -86,6 +87,17 @@ int main(int argc, char **argv) {
         long sum = 0;
         for (int i = 0; i < 20000; i++) sum += add(1, 1);
         printf("loop sum %ld\n", sum);
+    }
+    // VMP stand-in: the traced target is vm_run, whose switch dispatches to
+    // the MOV/ADD/XOR/ST/LD/HALT handlers.
+    if (argc > 4 && strcmp(argv[4], "vm") == 0) {
+        uint64_t (*vms)(uint64_t *, uint64_t *) =
+            (uint64_t(*)(uint64_t *, uint64_t *))MustSym(ht, "vm_selftest");
+        if (vms == NULL) return 1;
+        uint64_t r0 = 0, r1 = 0;
+        uint64_t r = vms(&r0, &r1);
+        printf("vm=%llu r0=%llu r1=%llu\n", (unsigned long long)r,
+               (unsigned long long)r0, (unsigned long long)r1);
     }
     fflush(stdout);
     return 0;

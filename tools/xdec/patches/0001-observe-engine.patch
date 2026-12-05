@@ -1,0 +1,51 @@
+diff --git a/src/tools/cli/cmd_pipeline.cpp b/src/tools/cli/cmd_pipeline.cpp
+index a7ed7a7..7e0e4ab 100644
+--- a/src/tools/cli/cmd_pipeline.cpp
++++ b/src/tools/cli/cmd_pipeline.cpp
+@@ -175,6 +175,7 @@ int commandObserve(std::string_view path, uint64_t address, std::span<const std:
+   xdec::il::Maturity target = xdec::il::Maturity::Lifted;
+   std::filesystem::path outDir =
+       std::filesystem::path{std::format("observe-{:x}", address)};
++  std::filesystem::path enginePath;
+   std::vector<std::string> pluginPaths;
+   RoundCap roundCap;
+ 
+@@ -194,6 +195,8 @@ int commandObserve(std::string_view path, uint64_t address, std::span<const std:
+       }
+     } else if (option == "--out") {
+       outDir = std::filesystem::path{std::string{value()}};
++    } else if (option == "--engine") {
++      enginePath = std::filesystem::path{std::string{value()}};
+     } else if (option == "--rounds") {
+       if (!parseRoundCap(value(), roundCap)) {
+         printError("'{}' is not a usable round cap", value());
+@@ -243,6 +246,29 @@ int commandObserve(std::string_view path, uint64_t address, std::span<const std:
+       symbol != nullptr && symbol->size != 0) {
+     driverOptions.fence = {address, address + symbol->size};
+   }
++  // Trace-guided observe: lift only what the traced invocation executed, so
++  // indirect dispatchers resolve to their observed targets. This is the
++  // tracedb bridge used by qtrace's `export` output.
++  std::optional<xdec::analysis::ExecutionCoverage> coverage;
++  if (!enginePath.empty()) {
++    auto database = xdec::storage::Tracedb::open(enginePath);
++    if (!database) {
++      return reportError(database.error());
++    }
++    xdec::analysis::CoverageSelection selection;
++    selection.functionTarget = address;
++    selection.imageBase = image.memory().lowestAddress();
++    auto loaded = xdec::analysis::ExecutionCoverage::load(*database, selection);
++    if (!loaded) {
++      return reportError(loaded.error());
++    }
++    if (loaded->invocations().empty()) {
++      printError("tracedb contains no invocation of {:#x}", address);
++      return 1;
++    }
++    coverage.emplace(std::move(*loaded));
++    driverOptions.executionCoverage = &*coverage;
++  }
+   auto result = xdec::decompile::decompile(engine, reader, address, registry, driverOptions);
+   if (!result) {
+     return reportError(result.error());

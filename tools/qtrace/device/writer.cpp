@@ -492,11 +492,12 @@ bool Writer::Open(const Config& cfg, int pid, int tid, std::string* err) {
 }
 
 void Writer::Meta(const char* module, const char* target, const char* signature,
-                  const char* modules) {
+                  const char* modules, uint64_t module_base, uint64_t tramp,
+                  uint32_t target_off, uint32_t patch_insns) {
     if (fp_ == nullptr) return;
     if (format_ == OutFormat::Bin) {
         std::vector<uint8_t> rec;
-        rec.reserve(48);
+        rec.reserve(72);
         PutU8(&rec, trace::kMeta);
         PutU8(&rec, trace::kVersion);
         PutU16(&rec, 0);
@@ -506,24 +507,34 @@ void Writer::Meta(const char* module, const char* target, const char* signature,
         PutStr(&rec, target);
         PutStr(&rec, signature);
         PutStr(&rec, modules);
+        PutU64(&rec, module_base);
+        PutU64(&rec, tramp);
+        PutU32(&rec, target_off);
+        PutU32(&rec, patch_insns);
         Emit(&rec);
         return;
     }
     if (format_ == OutFormat::Jsonl) {
         std::string l;
         l.reserve(256);
-        l += "{\"k\":\"meta\",\"v\":1";
+        l += "{\"k\":\"meta\",\"v\":2";
         AppendNum(&l, "pid", (uint64_t)(uint32_t)pid_);
         AppendNum(&l, "tid", (uint64_t)(uint32_t)tid_);
         AppendStr(&l, "module", module);
         AppendStr(&l, "target", target);
         AppendStr(&l, "sig", signature);
         AppendStr(&l, "modules", modules);
+        AppendNum(&l, "base", module_base);
+        AppendNum(&l, "tramp", tramp);
+        AppendNum(&l, "target_off", target_off);
+        AppendNum(&l, "patch", patch_insns);
         l += "}\n";
         Line("%s", l.c_str());
     } else {
-        Line("# qtrace pid=%d tid=%d module=%s target=%s sig=%s\n", pid_, tid_,
-             Safe(module), Safe(target), Safe(signature));
+        Line("# qtrace pid=%d tid=%d module=%s target=%s base=%llx off=%x patch=%u tramp=%llx sig=%s\n",
+             pid_, tid_, Safe(module), Safe(target),
+             static_cast<unsigned long long>(module_base), target_off, patch_insns,
+             static_cast<unsigned long long>(tramp), Safe(signature));
     }
 }
 

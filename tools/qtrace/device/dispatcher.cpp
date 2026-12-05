@@ -77,7 +77,9 @@ Session* GetSession(const TargetDesc* desc) {
         g_threads.fetch_sub(1);
         return nullptr;
     }
-    s->writer->Meta(desc->module, desc->symbol, desc->signature, s->cfg->extra_modules.c_str());
+    s->writer->Meta(desc->module, desc->symbol, desc->signature,
+                    s->cfg->extra_modules.c_str(), desc->module_base, desc->tramp,
+                    static_cast<uint32_t>(desc->target_off), desc->patch_insns);
     if (!s->cfg->signature.empty()) {
         std::string jerr;
         s->jni_valid = s->jni.Parse(s->cfg->signature.c_str(), &jerr);
@@ -109,6 +111,10 @@ bool StartTracer(const Config& cfg, const Target& target, std::string* err) {
     std::memset(&d, 0, sizeof(d));
     d.target = target.addr;
     d.tramp = 0;
+    d.module_base = target.module_base;
+    d.target_off = target.module_base != 0 && target.addr >= target.module_base
+                       ? target.addr - target.module_base
+                       : 0;
     d.patch_insns = 1;  // the hook engine always relocates exactly one instruction
     d.ret_kind = target.ret_kind;
     std::snprintf(d.module, sizeof(d.module), "%s", target.module.c_str());

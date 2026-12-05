@@ -53,8 +53,11 @@ public:
     ~Writer();
 
     bool Open(const Config& cfg, int pid, int tid, std::string* err);
+    // module_base/tramp/target_off identify the hooked function for trace
+    // consumers (tracedb export); 0 means unknown.
     void Meta(const char* module, const char* target, const char* signature,
-              const char* modules);
+              const char* modules, uint64_t module_base = 0, uint64_t tramp = 0,
+              uint32_t target_off = 0, uint32_t patch_insns = 0);
     void Insn(uint64_t n, uint64_t pc, const char* sym, const char* asm_text,
               const RegChange* chg, size_t nchg, bool is_call, bool is_ret);
     void Mem(uint64_t n, const MemAccRec& m);

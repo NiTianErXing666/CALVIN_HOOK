@@ -55,6 +55,7 @@ void TestConfig() {
               "target.module = libfoo.so\n"
               "target.symbol = Java_com_example_Foo_bar\n"
               "target.addr = 0x7f00001234\n"
+              "target.offset = 0x10000\n"
               "target.sig = (JLjava/lang/String;I)J\n"
               "\n"
               "trace.modules = libfoo.so,libbar.so\n"
@@ -81,6 +82,8 @@ void TestConfig() {
     assert(cfg.symbol == "Java_com_example_Foo_bar");
     assert(cfg.addr == 0x7f00001234ULL);
     assert(cfg.have_addr);
+    assert(cfg.offset == 0x10000ULL);
+    assert(cfg.have_offset);
     assert(cfg.signature == "(JLjava/lang/String;I)J");
     assert(cfg.extra_modules == "libfoo.so,libbar.so");
     assert(cfg.regs == qtrace::RegsMode::All);
@@ -167,12 +170,14 @@ void TestJsonl() {
     }
 
     assert(Contains(lines[0], "\"k\":\"meta\""));
-    assert(Contains(lines[0], "\"v\":1"));
+    assert(Contains(lines[0], "\"v\":2"));
     assert(Contains(lines[0], "\"pid\":123"));
     assert(Contains(lines[0], "\"tid\":456"));
     assert(Contains(lines[0], "\"module\":\"libfoo.so\""));
     assert(Contains(lines[0], "\"sig\":\"(JLjava/lang/String;)I\""));
     assert(Contains(lines[0], "\"modules\":\"libfoo.so,libbar.so\""));
+    assert(Contains(lines[0], "\"base\":0"));
+    assert(Contains(lines[0], "\"target_off\":0"));
 
     assert(Contains(lines[1], "\"k\":\"insn\""));
     assert(Contains(lines[1], "\"n\":1"));

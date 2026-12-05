@@ -15,6 +15,8 @@ struct Config {
     std::string symbol;     // symbol name (target.symbol)
     uint64_t addr = 0;      // target.addr, used when symbol is empty
     bool have_addr = false;
+    uint64_t offset = 0;    // target.offset, relative to target.module's base
+    bool have_offset = false;
     std::string signature;  // Java signature, e.g. (JLjava/lang/String;)I
 
     // Trace

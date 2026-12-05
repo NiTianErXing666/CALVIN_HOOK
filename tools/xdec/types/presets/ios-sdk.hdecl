@@ -1,0 +1,298 @@
+// iOS SDK preset: the libSystem/Mach/CoreFoundation/IOKit surface a userspace
+// iOS binary reaches through dyld bind slots (see docs/10-import-resolution.md
+// and src/binary/macho.cpp's rebase/bind opcode interpreter).
+//
+// This is the public root of an automatically expanded bundle. Loading
+// `ios-sdk` also loads ios-sdk-libsystem, ios-sdk-posix, ios-sdk-cf-ext, and
+// ios-sdk-mach-ipc in dependency order. Security, os_log, and private-SPI
+// layers are added only when the Mach-O import table proves they are needed.
+//
+// Not a copy of the Apple SDK headers -- the set of declarations that shows up
+// when reading a decompiled Mach-O AArch64 binary's imports, kept just
+// detailed enough that resolve-call stops printing these as
+// `sub_<va>(a0, a1, ..., a7)` eight-argument mystery calls. Import with
+// `--types ios-sdk`, or let `inferTargetProfile` pick it up automatically for
+// a Mach-O + AArch64 image.
+//
+// Mach-O exported/imported names keep their linker-mangled leading
+// underscore (`_malloc`, `_CFRelease`, ...) -- `nlist_64.n_strx`, unlike ELF,
+// spells every C symbol that way, and macho.cpp's loader preserves it rather
+// than guessing at a demangled form. Declaring the underscored spelling
+// directly here is what lets a bind-resolved call bind against this header
+// without a `TargetProfile::symbolAliases` entry per function; only a
+// genuine spelling mismatch (there are none known yet, unlike Bionic's
+// `__errno`) would need one.
+//
+// The fixed-width integer names and off_t/time_t/pid_t/uid_t/gid_t/mode_t are
+// built into the type database and are not repeated here.
+
+// ---------------------------------------------------------------------------
+// Mach
+// ---------------------------------------------------------------------------
+
+typedef unsigned int mach_port_t;
+typedef int kern_return_t;
+typedef unsigned int boolean_t;
+typedef unsigned int natural_t;
+typedef unsigned long vm_address_t;
+typedef unsigned long vm_size_t;
+typedef unsigned int mach_msg_option_t;
+typedef unsigned int mach_msg_size_t;
+typedef unsigned int mach_msg_timeout_t;
+typedef unsigned int mach_msg_bits_t;
+typedef int mach_msg_id_t;
+
+typedef struct mach_msg_header_t {
+  mach_msg_bits_t msgh_bits;
+  mach_msg_size_t msgh_size;
+  mach_port_t msgh_remote_port;
+  mach_port_t msgh_local_port;
+  mach_port_t msgh_voucher_port;
+  mach_msg_id_t msgh_id;
+} mach_msg_header_t;
+
+typedef struct {
+  unsigned int msgh_descriptor_count;
+} mach_msg_body_t;
+
+typedef struct {
+  void *address;
+  unsigned char deallocate;
+  unsigned char copy;
+  unsigned char pad1;
+  unsigned char type;
+  mach_msg_size_t size;
+} mach_msg_ool_descriptor_t;
+
+typedef struct {
+  unsigned char mig_vers;
+  unsigned char if_vers;
+  unsigned char reserved1;
+  unsigned char mig_encoding;
+  unsigned char int_rep;
+  unsigned char char_rep;
+  unsigned char float_rep;
+  unsigned char reserved2;
+} NDR_record_t;
+
+kern_return_t _mach_msg(mach_msg_header_t *msg, mach_msg_option_t option,
+                        mach_msg_size_t send_size, mach_msg_size_t rcv_size,
+                        mach_port_t rcv_name, mach_msg_timeout_t timeout,
+                        mach_port_t notify);
+void _mach_msg_destroy(mach_msg_header_t *msg);
+kern_return_t _mach_port_deallocate(mach_port_t task, mach_port_t name);
+kern_return_t _vm_allocate(mach_port_t target_task, vm_address_t *address, vm_size_t size,
+                           int flags);
+kern_return_t _vm_deallocate(mach_port_t target_task, vm_address_t address, vm_size_t size);
+void _mig_deallocate(vm_address_t address, vm_size_t size);
+
+kern_return_t _bootstrap_look_up(mach_port_t bp, const char *service_name, mach_port_t *sp);
+kern_return_t _bootstrap_check_in(mach_port_t bp, const char *service_name, mach_port_t *sp);
+
+void _voucher_mach_msg_set(mach_msg_header_t *msg);
+
+// ---------------------------------------------------------------------------
+// CoreFoundation
+// ---------------------------------------------------------------------------
+
+typedef unsigned long CFTypeID;
+typedef long CFIndex;
+typedef unsigned char Boolean;
+typedef unsigned long CFOptionFlags;
+typedef const void *CFTypeRef;
+typedef struct __CFAllocator *CFAllocatorRef;
+typedef struct __CFString *CFStringRef;
+typedef struct __CFData *CFDataRef;
+typedef struct __CFNumber *CFNumberRef;
+typedef struct __CFRunLoop *CFRunLoopRef;
+typedef struct __CFRunLoopSource *CFRunLoopSourceRef;
+typedef struct __CFMachPort *CFMachPortRef;
+typedef struct __CFFileDescriptor *CFFileDescriptorRef;
+typedef struct __CFDictionary *CFDictionaryRef;
+typedef struct __CFDictionary *CFMutableDictionaryRef;
+
+struct CFRange {
+  CFIndex location;
+  CFIndex length;
+};
+
+CFTypeID _CFGetTypeID(CFTypeRef cf);
+void _CFRelease(CFTypeRef cf);
+void *_CFAllocatorAllocate(CFAllocatorRef allocator, CFIndex size, CFOptionFlags hint);
+void _CFAllocatorDeallocate(CFAllocatorRef allocator, void *ptr);
+
+CFTypeID _CFDataGetTypeID(void);
+void _CFDataGetBytes(CFDataRef theData, struct CFRange range, unsigned char *buffer);
+
+CFTypeID _CFNumberGetTypeID(void);
+Boolean _CFNumberGetValue(CFNumberRef number, int theType, void *valuePtr);
+
+CFRunLoopRef _CFRunLoopGetCurrent(void);
+CFRunLoopRef _CFRunLoopGetMain(void);
+void _CFRunLoopRun(void);
+void _CFRunLoopStop(CFRunLoopRef rl);
+void _CFRunLoopAddSource(CFRunLoopRef rl, CFRunLoopSourceRef source, CFStringRef mode);
+
+CFMachPortRef _CFMachPortCreateWithPort(CFAllocatorRef allocator, mach_port_t portNum,
+                                        void *callout, void *context, Boolean *shouldFreeInfo);
+CFRunLoopSourceRef _CFMachPortCreateRunLoopSource(CFAllocatorRef allocator, CFMachPortRef port,
+                                                  CFIndex order);
+void _CFMachPortInvalidate(CFMachPortRef port);
+
+CFFileDescriptorRef _CFFileDescriptorCreate(CFAllocatorRef allocator, int fd,
+                                            Boolean closeOnInvalidate, void *callout,
+                                            void *context);
+void _CFFileDescriptorEnableCallBacks(CFFileDescriptorRef f, CFOptionFlags callBackTypes);
+int _CFFileDescriptorGetNativeDescriptor(CFFileDescriptorRef f);
+void _CFFileDescriptorInvalidate(CFFileDescriptorRef f);
+CFRunLoopSourceRef _CFFileDescriptorCreateRunLoopSource(CFAllocatorRef allocator,
+                                                        CFFileDescriptorRef f, CFIndex order);
+
+// ---------------------------------------------------------------------------
+// IOKit
+// ---------------------------------------------------------------------------
+
+typedef mach_port_t io_object_t;
+typedef io_object_t io_service_t;
+typedef io_object_t io_iterator_t;
+typedef io_object_t io_connect_t;
+
+kern_return_t _IOMasterPort(mach_port_t bootstrapPort, mach_port_t *masterPort);
+CFMutableDictionaryRef _IOServiceMatching(const char *name);
+kern_return_t _IOServiceGetMatchingServices(mach_port_t masterPort, CFDictionaryRef matching,
+                                            io_iterator_t *existing);
+io_service_t _IOIteratorNext(io_iterator_t iterator);
+kern_return_t _IOObjectRelease(io_object_t object);
+kern_return_t _IOServiceOpen(io_service_t service, mach_port_t owningTask, uint32_t type,
+                             io_connect_t *connect);
+kern_return_t _IOConnectCallStructMethod(io_connect_t connect, uint32_t selector,
+                                         const void *inputStruct, size_t inputStructCnt,
+                                         void *outputStruct, size_t *outputStructCntPtr);
+
+// ---------------------------------------------------------------------------
+// libSystem: kqueue, pthread rwlocks, and the handful of libc calls that
+// differ from the android-ndk preset's set (see that file for malloc/free/
+// memcpy/gettimeofday's siblings, not repeated here).
+// ---------------------------------------------------------------------------
+
+struct kevent;
+
+int _kqueue(void);
+int _kevent(int kq, const struct kevent *changelist, int nchanges, struct kevent *eventlist,
+           int nevents, const struct timespec *timeout);
+
+// Measured on device / SDK: pthread_rwlock_t is { long __sig; char __opaque[192] }
+// = 200 bytes; pthread_once_t is { long __sig; char __opaque[8] } = 16 bytes
+// (see xdec_trace_adid/artifacts/<uuid>/pthread_once_abi.md and
+// xdec_trace_remote/tools/ios_probe/rwlock_abi.c).
+typedef struct { int64_t opaque[25]; } pthread_rwlock_t;
+typedef struct { int64_t opaque[2]; } pthread_once_t;
+
+int _pthread_once(pthread_once_t *control, void (*init)(void));
+int _pthread_rwlock_init(pthread_rwlock_t *lock, const void *attr);
+int _pthread_rwlock_destroy(pthread_rwlock_t *lock);
+int _pthread_rwlock_rdlock(pthread_rwlock_t *lock);
+int _pthread_rwlock_wrlock(pthread_rwlock_t *lock);
+int _pthread_rwlock_unlock(pthread_rwlock_t *lock);
+int _pthread_rwlock_tryrdlock(pthread_rwlock_t *lock);
+int _pthread_rwlock_trywrlock(pthread_rwlock_t *lock);
+
+struct timespec {
+  time_t tv_sec;
+  long tv_nsec;
+};
+struct timeval {
+  time_t tv_sec;
+  suseconds_t tv_usec;
+};
+
+void *_malloc(size_t size);
+void *_calloc(size_t count, size_t size);
+void *_realloc(void *ptr, size_t size);
+void _free(void *ptr);
+void _bzero(void *s, size_t n);
+void *_memset(void *b, int c, size_t len);
+void *_memcpy(void *dst, const void *src, size_t n);
+void *_memmove(void *dst, const void *src, size_t len);
+void *___memcpy_chk(void *dst, const void *src, size_t len, size_t dstlen);
+size_t _strlen(const char *s);
+int _strcmp(const char *s1, const char *s2);
+int _strncmp(const char *s1, const char *s2, size_t n);
+char *_strcpy(char *dst, const char *src);
+char *_strncpy(char *dst, const char *src, size_t len);
+char *_strchr(const char *s, int c);
+char *_strstr(const char *haystack, const char *needle);
+char *_strdup(const char *s1);
+int _snprintf(char *str, size_t size, const char *format, ...);
+int _sscanf(const char *str, const char *format, ...);
+int _gettimeofday(struct timeval *tv, void *tz);
+time_t _time(time_t *out);
+unsigned int _arc4random(void);
+void *_signal(int sig, void *handler);
+
+int _sysctl(int *name, unsigned int namelen, void *oldp, size_t *oldlenp, void *newp,
+            size_t newlen);
+int _sysctlbyname(const char *name, void *oldp, size_t *oldlenp, void *newp, size_t newlen);
+int _uname(void *name);
+int _getifaddrs(void **ifap);
+void _freeifaddrs(void *ifa);
+int _getattrlist(const char *path, void *attrList, void *attrBuf, size_t attrBufSize,
+                 unsigned int options);
+uint32_t _inet_addr(const char *cp);
+const char *_inet_ntop(int af, const void *src, char *dst, uint32_t size);
+
+void _dispatch_once(void *predicate, void *block);
+void _dispatch_sync(void *queue, void *block);
+void _dispatch_async(void *queue, void *block);
+
+mach_port_t _mig_get_reply_port(void);
+void _mig_put_reply_port(mach_port_t port);
+void _mig_dealloc_reply_port(mach_port_t port);
+kern_return_t _vm_read_overwrite(mach_port_t target_task, vm_address_t address,
+                                 vm_size_t size, vm_address_t data, vm_size_t *outsize);
+
+void *_objc_alloc(void *cls);
+void *_objc_alloc_init(void *cls);
+void *_objc_getClass(const char *name);
+void *_objc_lookUpClass(const char *name);
+void *_objc_getMetaClass(const char *name);
+void *_objc_msgSendSuper2(void *super, void *op, ...);
+void *_objc_retain(void *obj);
+void _objc_release(void *obj);
+void *_objc_autorelease(void *obj);
+void *_objc_retainAutorelease(void *obj);
+void *_objc_retainAutoreleasedReturnValue(void *obj);
+void *_objc_autoreleaseReturnValue(void *obj);
+void *_objc_unsafeClaimAutoreleasedReturnValue(void *obj);
+void *_objc_retainBlock(void *block);
+void _objc_storeStrong(void **location, void *obj);
+void *_objc_loadWeakRetained(void **location);
+void _objc_destroyWeak(void **location);
+void *_objc_initWeak(void **location, void *val);
+void *_objc_copyWeak(void **to, void **from);
+void *_objc_moveWeak(void **to, void **from);
+void _objc_enumerationMutation(void *obj);
+void _objc_exception_throw(void *exception);
+void *_objc_begin_catch(void *exc_buf);
+void _objc_end_catch(void);
+void _objc_sync_enter(void *obj);
+void _objc_sync_exit(void *obj);
+
+void __ZdlPv(void *ptr);
+void __ZdlPvm(void *ptr, size_t size);
+void *__Znwm(size_t size);
+int ___cxa_guard_acquire(void *guard);
+void ___cxa_guard_release(void *guard);
+void __Block_object_assign(void *dst, const void *src, int flags);
+void __Block_object_dispose(const void *object, int flags);
+
+CFDictionaryRef _CFNetworkCopySystemProxySettings(void);
+const void *_CFDictionaryGetValue(CFDictionaryRef theDict, const void *key);
+void *_CNCopySupportedInterfaces(void);
+CFDictionaryRef _CNCopyCurrentNetworkInfo(CFStringRef interfaceName);
+
+int _audit_token_to_au32(const void *atoken, uid_t *auidp, uid_t *euidp, gid_t *egidp,
+                         uid_t *ruidp, gid_t *rgidp, pid_t *pidp, int *asidp, void *tidp);
+
+void _xpc_transaction_begin(void);
+void _xpc_transaction_end(void);

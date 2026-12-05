@@ -11,8 +11,9 @@ namespace qtrace {
 
 struct Target {
     uint64_t addr = 0;
-    std::string module;   // basename of the containing module
-    std::string symbol;   // symbol containing `addr` (may be empty)
+    uint64_t module_base = 0;  // load base of the containing module (0 if unknown)
+    std::string module;        // basename of the containing module
+    std::string symbol;        // symbol containing `addr` (may be empty)
     uint32_t ret_kind = kRetInt;
 };
 

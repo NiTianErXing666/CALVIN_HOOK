@@ -369,6 +369,26 @@ void Symbolizer::LoadModule(Module* m) {
     }
 }
 
+bool Symbolizer::BaseOf(const std::string& name, uint64_t* base, uint64_t* end) {
+    if (base == nullptr || end == nullptr) return false;
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    const auto find = [&]() -> bool {
+        for (const Module& m : modules_) {
+            if (m.name == name) {
+                *base = m.base;
+                *end = m.end;
+                return true;
+            }
+        }
+        return false;
+    };
+    if (!find()) {
+        Refresh();
+        if (!find()) return false;
+    }
+    return true;
+}
+
 bool Symbolizer::Lookup(uint64_t addr, SymHit* hit) {
     if (hit == nullptr) {
         return false;

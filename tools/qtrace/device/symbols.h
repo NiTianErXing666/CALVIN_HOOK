@@ -22,6 +22,8 @@ class Symbolizer {
 public:
     void Refresh();
     bool Lookup(uint64_t addr, SymHit* hit);
+    // Load base/end of the first mapping whose basename equals `name`.
+    bool BaseOf(const std::string& name, uint64_t* base, uint64_t* end);
 
     // Never fails: writes "libfoo.so+0x1a4 foo+0x8" or "0x7f...".
     void Format(uint64_t addr, char* out, size_t cap);

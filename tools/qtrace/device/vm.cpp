@@ -95,9 +95,13 @@ bool ThreadVM::Run(const EntryCtx& in, EntryCtx* out) {
 
     // Inject the state captured at the hooked entry. Callee-saved registers
     // are not captured: the traced function saves and restores its own copies,
-    // so their initial values never escape to the caller.
+    // so their initial values never escape to the caller. Caller-saved
+    // x9..x17 are captured because some ABIs use them for hidden arguments.
     std::memset(st, 0, sizeof(*st));
     for (int i = 0; i < 9; i++) QBDI_GPR_SET(st, i, in.x[i]);
+    // x9..x17 are caller-saved, but non-standard ABIs (VMPacker passes a
+    // token in x16) read them at entry. The thunk captured them explicitly.
+    for (int i = 0; i < 9; i++) QBDI_GPR_SET(st, 9 + i, in.x9_17[i]);
     QBDI_GPR_SET(st, 18, in.x18);
     QBDI_GPR_SET(st, 29, in.x29);
     QBDI_GPR_SET(st, 30, in.x30);
@@ -136,6 +140,7 @@ bool ThreadVM::Run(const EntryCtx& in, EntryCtx* out) {
 
     out->x[0] = QBDI_GPR_GET(st, 0);
     out->x[1] = QBDI_GPR_GET(st, 1);  // 128-bit integer returns
+    for (int i = 0; i < 9; i++) out->x9_17[i] = QBDI_GPR_GET(st, 9 + i);
     const __uint128_t fpr[4] = {fs->v0, fs->v1, fs->v2, fs->v3};
     for (int i = 0; i < 4; i++) {
         out->q[i][0] = static_cast<uint64_t>(fpr[i]);

@@ -49,7 +49,8 @@ fi
 # Host CLI (no NDK dependency).
 mkdir -p "$here/.build-host"
 g++ -std=c++17 -O2 -Wall -Wextra -I "$here/host" \
-    "$here/host/qtrace.cpp" -o "$here/.build-host/qtrace"
+    "$here/host/qtrace.cpp" "$here/host/tracedb_export.cpp" \
+    -o "$here/.build-host/qtrace"
 
 # Host unit tests for the pure modules.
 "$here/unit/run.sh"

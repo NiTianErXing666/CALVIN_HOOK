@@ -1,0 +1,562 @@
+#include "xdec/devirt/specializer.h"
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cstring>
+#include <format>
+#include <queue>
+#include <unordered_set>
+
+#include "xdec/il/ceval.h"
+#include "xdec/il/verify.h"
+#include "xdec/support/bits.h"
+
+namespace xdec::devirt {
+
+namespace {
+
+[[nodiscard]] std::string computeKey(const il::RegisterFile& rf,
+                                     const SpecializerOptions& opts, uint64_t pc,
+                                     const SpecializerState& state) {
+  if (opts.stateKeyFn) {
+    return opts.stateKeyFn(pc, state);
+  }
+  if (opts.stateRegs.empty() && opts.stateSlots.empty()) {
+    return {};
+  }
+  std::string key;
+  for (const il::RegId r : opts.stateRegs) {
+    const il::RegId root = rf.rootOf(r);
+    if (const auto v = state.get(root)) {
+      key += std::format("{}:{:x};", root.index(), *v);
+    } else {
+      key += std::format("{}:?;", root.index());
+    }
+  }
+  for (uint32_t i = 0; i < opts.stateSlots.size(); ++i) {
+    if (const auto it = state.slotValues.find(i); it != state.slotValues.end()) {
+      key += std::format("s{}:{:x};", i, it->second);
+    } else {
+      key += std::format("s{}:?;", i);
+    }
+  }
+  return key;
+}
+
+[[nodiscard]] std::optional<std::pair<uint32_t, int64_t>> matchBaseRegOffset(
+    const il::Function& fn, const il::RegisterFile& rf, il::ExprId id,
+    const std::unordered_set<uint32_t>& writtenRegs, unsigned depth = 0) {
+  if (!id.valid() || depth > 12) {
+    return std::nullopt;
+  }
+  const il::Expr& e = fn.expr(id);
+  if (e.op == il::ExprOp::EntryReg) {
+    const il::RegId root = rf.rootOf(il::RegId{static_cast<uint32_t>(e.immediate)});
+    return std::pair{root.index(), int64_t{0}};
+  }
+  if (e.op == il::ExprOp::Value) {
+    const il::ValueId val{static_cast<uint32_t>(e.immediate)};
+    if (fn.hasValue(val)) {
+      const il::OpId defId = fn.value(val).definition;
+      if (defId.valid() && fn.hasOp(defId) && fn.op(defId).code == il::OpCode::ReadReg) {
+        const il::RegId root = rf.rootOf(fn.op(defId).reg());
+        if (!writtenRegs.contains(root.index())) {
+          return std::pair{root.index(), int64_t{0}};
+        }
+      }
+    }
+    return std::nullopt;
+  }
+  if ((e.op == il::ExprOp::ZExt || e.op == il::ExprOp::Bitcast) && e.operandCount == 1) {
+    return matchBaseRegOffset(fn, rf, e.operands[0], writtenRegs, depth + 1);
+  }
+  if ((e.op == il::ExprOp::Add || e.op == il::ExprOp::Sub) && e.operandCount == 2) {
+    uint64_t c = 0;
+    if (fn.asConstant(e.operands[1], c)) {
+      if (const auto base = matchBaseRegOffset(fn, rf, e.operands[0], writtenRegs, depth + 1)) {
+        const int64_t delta = static_cast<int64_t>(c);
+        return std::pair{base->first,
+                         e.op == il::ExprOp::Add ? (base->second + delta)
+                                                 : (base->second - delta)};
+      }
+    }
+    if (e.op == il::ExprOp::Add && fn.asConstant(e.operands[0], c)) {
+      if (const auto base = matchBaseRegOffset(fn, rf, e.operands[1], writtenRegs, depth + 1)) {
+        return std::pair{base->first, base->second + static_cast<int64_t>(c)};
+      }
+    }
+  }
+  return std::nullopt;
+}
+
+struct NodeKey {
+  uint32_t blockIdx = 0;
+  std::string stateKey;
+
+  friend bool operator==(const NodeKey&, const NodeKey&) = default;
+};
+
+struct NodeKeyHash {
+  std::size_t operator()(const NodeKey& k) const noexcept {
+    std::size_t h = std::hash<uint32_t>{}(k.blockIdx);
+    h ^= std::hash<std::string>{}(k.stateKey) + 0x9e3779b9 + (h << 6) + (h >> 2);
+    return h;
+  }
+};
+
+/// Rebuilds an expression in `outFn`, substituting concrete register/value
+/// constants where known and preserving symbolic expressions otherwise, then
+/// runs `tryEvalConst` to collapse pure constant subtrees.
+il::ExprId cloneAndFoldExpr(
+    const il::Function& inFn, il::Function& outFn, il::ExprId id,
+    const std::unordered_map<uint32_t, il::ExprId>& valueMap,
+    std::unordered_map<uint32_t, il::ExprId>& memo) {
+  if (!id.valid()) {
+    return {};
+  }
+  if (const auto it = memo.find(id.index()); it != memo.end()) {
+    return it->second;
+  }
+
+  const il::Expr& e = inFn.expr(id);
+  il::ExprId result;
+  switch (e.op) {
+    case il::ExprOp::Const:
+      result = outFn.constant(e.type, e.immediate);
+      break;
+    case il::ExprOp::Undef:
+      result = outFn.undefined(e.type);
+      break;
+    case il::ExprOp::EntryReg:
+      result = outFn.entryReg(il::RegId{static_cast<uint32_t>(e.immediate)});
+      break;
+    case il::ExprOp::Value: {
+      const auto vit = valueMap.find(static_cast<uint32_t>(e.immediate));
+      if (vit != valueMap.end()) {
+        result = vit->second;
+      } else {
+        result = outFn.undefined(e.type);
+      }
+      break;
+    }
+    default: {
+      il::Expr rebuilt = e;
+      for (unsigned i = 0; i < e.operandCount; ++i) {
+        rebuilt.operands[i] =
+            cloneAndFoldExpr(inFn, outFn, e.operands[i], valueMap, memo);
+      }
+      result = outFn.intern(rebuilt);
+      il::ConcreteValue folded{};
+      if (e.type.isScalarInteger() && e.type.bits() <= 64 &&
+          il::tryEvalConst(outFn, result, folded)) {
+        result = outFn.constant(e.type, folded.lo);
+      }
+      break;
+    }
+  }
+  memo.emplace(id.index(), result);
+  return result;
+}
+
+void writeRegWithViews(const il::RegisterFile& rf, il::RegId reg, uint64_t val,
+                       SpecializerState& state) {
+  const il::RegisterInfo& info = rf[reg];
+  if (info.regClass == il::RegClass::Zero) {
+    return;
+  }
+  const il::RegId root = rf.rootOf(reg);
+  if (!info.isSubRegister()) {
+    state.set(root, val);
+    return;
+  }
+  if (info.zeroExtendsParent) {
+    state.set(root, zeroExtend(val, info.bits));
+    return;
+  }
+  if (const auto prev = state.get(root)) {
+    const uint64_t m = info.bits >= 64 ? ~uint64_t{0} : ((uint64_t{1} << info.bits) - 1);
+    const uint64_t updated =
+        (*prev & ~(m << info.offsetInParent)) | ((val & m) << info.offsetInParent);
+    state.set(root, updated);
+  } else {
+    state.clear(root);
+  }
+}
+
+[[nodiscard]] std::optional<uint64_t> readRegWithViews(const il::RegisterFile& rf,
+                                                       il::RegId reg,
+                                                       const SpecializerState& state) {
+  const il::RegisterInfo& info = rf[reg];
+  if (info.regClass == il::RegClass::Zero) {
+    return 0;
+  }
+  const il::RegId root = rf.rootOf(reg);
+  const auto base = state.get(root);
+  if (!base.has_value()) {
+    return std::nullopt;
+  }
+  if (!info.isSubRegister()) {
+    return *base;
+  }
+  return zeroExtend(*base >> info.offsetInParent, info.bits);
+}
+
+}  // namespace
+
+Result<std::unique_ptr<il::Function>> Specializer::run(const il::Function& input,
+                                                       const SpecializerOptions& options) {
+  if (!input.entryBlock().valid()) {
+    return err(DiagCode::Internal, "Specializer: input function has no entry block");
+  }
+  if (input.maturity() > il::Maturity::Cfg) {
+    return err(DiagCode::Internal,
+               "Specializer expects input function at Lifted or Cfg maturity");
+  }
+
+  auto regCopy = std::make_shared<const il::RegisterFile>(input.registers());
+  auto outFn = std::make_unique<il::Function>(input.arch(), regCopy, input.entryVa());
+  outFn->setName(input.name());
+
+  const il::RegisterFile& rf = input.registers();
+  std::unordered_set<uint32_t> stateRoots;
+  for (const il::RegId r : options.stateRegs) {
+    if (r.valid()) {
+      stateRoots.insert(rf.rootOf(r).index());
+    }
+  }
+  std::unordered_set<uint32_t> writtenRegs;
+  if (!options.stateSlots.empty()) {
+    for (const il::BlockId bid : input.blockHandles()) {
+      for (const il::OpId oid : input.block(bid).ops) {
+        const il::Op& op = input.op(oid);
+        if (op.code == il::OpCode::WriteReg && op.reg().valid()) {
+          writtenRegs.insert(rf.rootOf(op.reg()).index());
+        }
+      }
+    }
+  }
+  const auto matchStateSlot = [&](il::ExprId addr) -> std::optional<uint32_t> {
+    if (options.stateSlots.empty()) {
+      return std::nullopt;
+    }
+    const auto matched = matchBaseRegOffset(*outFn, rf, addr, writtenRegs);
+    if (!matched.has_value()) {
+      return std::nullopt;
+    }
+    for (uint32_t i = 0; i < options.stateSlots.size(); ++i) {
+      const StateSlot& slot = options.stateSlots[i];
+      if (slot.baseReg.valid() &&
+          rf.rootOf(slot.baseReg).index() == matched->first &&
+          slot.offset == matched->second) {
+        return i;
+      }
+    }
+    return std::nullopt;
+  };
+  // Only registers that distinguish NodeKeys may propagate across CFG edges;
+  // otherwise two predecessors with the same NodeKey but different non-state
+  // constants would silently share a specialized block folded for only the
+  // first predecessor.
+  const auto projectEdgeState = [&](const SpecializerState& full) -> SpecializerState {
+    if (options.stateKeyFn) {
+      return full;
+    }
+    SpecializerState projected;
+    for (const uint32_t rootIdx : stateRoots) {
+      if (const auto it = full.regValues.find(rootIdx); it != full.regValues.end()) {
+        projected.regValues.emplace(rootIdx, it->second);
+      }
+    }
+    projected.slotValues = full.slotValues;
+    return projected;
+  };
+  const auto clobberNonStateRegs = [&](SpecializerState& st) {
+    for (auto it = st.regValues.begin(); it != st.regValues.end();) {
+      if (!stateRoots.contains(it->first)) {
+        it = st.regValues.erase(it);
+      } else {
+        ++it;
+      }
+    }
+  };
+
+  std::unordered_map<NodeKey, il::BlockId, NodeKeyHash> outBlocks;
+  std::queue<std::pair<NodeKey, SpecializerState>> worklist;
+
+  // Allocate a distinct synthetic VA per specialized block so blockAt() remains
+  // unambiguous across multiple specializations of the same native block.
+  uint64_t nextSynthVa = 0x10000000ULL;
+  const auto getOrCreateOutBlock = [&](const NodeKey& key,
+                                       const SpecializerState& st,
+                                       bool isEntry = false) -> il::BlockId {
+    if (const auto it = outBlocks.find(key); it != outBlocks.end()) {
+      return it->second;
+    }
+    const uint64_t va = isEntry ? input.block(il::BlockId{key.blockIdx}).va
+                                : nextSynthVa;
+    if (!isEntry) {
+      nextSynthVa += 0x10;
+    }
+    const il::BlockId b = outFn->createBlock(va);
+    if (isEntry) {
+      outFn->setEntryBlock(b);
+    }
+    outBlocks.emplace(key, b);
+    worklist.emplace(key, st);
+    return b;
+  };
+
+  SpecializerState normalizedInitial;
+  normalizedInitial.slotValues = options.initialState.slotValues;
+  for (const auto& [regIdx, val] : options.initialState.regValues) {
+    const il::RegId reg{regIdx};
+    if (rf.contains(reg)) {
+      writeRegWithViews(rf, reg, val, normalizedInitial);
+    }
+  }
+  const NodeKey entryKey{
+      input.entryBlock().index(),
+      computeKey(rf, options, input.block(input.entryBlock()).va, normalizedInitial)};
+  (void)getOrCreateOutBlock(entryKey, normalizedInitial, /*isEntry=*/true);
+
+  std::size_t visitedCount = 0;
+  while (!worklist.empty()) {
+    if (++visitedCount > options.maxNodes) {
+      return err(DiagCode::AnalysisLimit,
+                 "Specializer exceeded maxNodes ({})", options.maxNodes);
+    }
+    auto [curKey, state] = std::move(worklist.front());
+    worklist.pop();
+
+    const il::BlockId srcId{curKey.blockIdx};
+    const il::Block& srcBlock = input.block(srcId);
+    const il::BlockId outBlock = outBlocks.at(curKey);
+
+    std::unordered_map<uint32_t, il::ExprId> valueMap;
+    std::unordered_map<uint32_t, il::ExprId> exprMemo;
+    // Emit concrete entry state writes only if needed? No — only symbolic ops
+    // need ReadReg/WriteReg; known constants fold directly into expressions!
+
+    bool terminated = false;
+    for (const il::OpId oid : srcBlock.ops) {
+      const il::Op& op = input.op(oid);
+      const auto operands = input.operands(op);
+      switch (op.code) {
+        case il::OpCode::Nop:
+          break;
+        case il::OpCode::ReadReg: {
+          if (op.type.isScalarInteger() && op.type.bits() <= 64) {
+            if (const auto c = readRegWithViews(rf, op.reg(), state)) {
+              valueMap[op.result.index()] = outFn->constant(op.type, *c);
+              break;
+            }
+          }
+          const il::ValueId v = outFn->appendReadReg(outBlock, op.va, op.reg());
+          valueMap[op.result.index()] = outFn->valueRef(v);
+          break;
+        }
+        case il::OpCode::WriteReg: {
+          const il::ExprId val =
+              cloneAndFoldExpr(input, *outFn, operands[0], valueMap, exprMemo);
+          const il::Type valType = outFn->expr(val).type;
+          uint64_t c = 0;
+          if (valType.isScalarInteger() && valType.bits() <= 64 &&
+              outFn->asConstant(val, c)) {
+            writeRegWithViews(rf, op.reg(), c, state);
+            // Keep WriteReg only if `op.reg()` is NOT purely a state register,
+            // OR omit state register writes when specialized away? Wait: a
+            // return register (x0) written as a constant BEFORE `ret` must
+            // still be visible! Keep WriteReg unless `op.reg()` is in stateRegs.
+            const il::RegId root = rf.rootOf(op.reg());
+            const bool isStateReg = stateRoots.contains(root.index());
+            if (!isStateReg) {
+              outFn->appendWriteReg(outBlock, op.va, op.reg(), val);
+            }
+          } else {
+            state.clear(rf.rootOf(op.reg()));
+            outFn->appendWriteReg(outBlock, op.va, op.reg(), val);
+          }
+          break;
+        }
+        case il::OpCode::Load: {
+          const il::ExprId addr =
+              cloneAndFoldExpr(input, *outFn, operands[0], valueMap, exprMemo);
+          uint64_t va = 0;
+          const unsigned bytes = op.type.bits() / 8;
+          if (options.memory != nullptr && op.type.isScalarInteger() &&
+              (op.type.bits() % 8) == 0 && bytes >= 1 && bytes <= 8 &&
+              outFn->asConstant(addr, va) && options.memory->isImmutable(va, bytes)) {
+            std::array<std::byte, 8> raw{};
+            if (options.memory->read(va, std::span<std::byte>(raw.data(), bytes)).hasValue()) {
+              uint64_t loaded = 0;
+              for (unsigned i = 0; i < bytes; ++i) {
+                loaded |= static_cast<uint64_t>(std::to_integer<uint8_t>(raw[i])) << (i * 8);
+              }
+              valueMap[op.result.index()] = outFn->constant(op.type, loaded);
+              break;
+            }
+          }
+          if (op.type.isScalarInteger()) {
+            if (const auto slotIdx = matchStateSlot(addr)) {
+              if (const auto it = state.slotValues.find(*slotIdx);
+                  it != state.slotValues.end()) {
+                valueMap[op.result.index()] =
+                    outFn->constant(op.type, zeroExtend(it->second, op.type.bits()));
+                break;
+              }
+            }
+          }
+          const il::ValueId v = outFn->appendLoad(outBlock, op.va, op.type, addr);
+          valueMap[op.result.index()] = outFn->valueRef(v);
+          break;
+        }
+        case il::OpCode::Store: {
+          const il::ExprId addr =
+              cloneAndFoldExpr(input, *outFn, operands[0], valueMap, exprMemo);
+          const il::ExprId val =
+              cloneAndFoldExpr(input, *outFn, operands[1], valueMap, exprMemo);
+          if (const auto slotIdx = matchStateSlot(addr)) {
+            uint64_t c = 0;
+            if (op.type.isScalarInteger() && outFn->asConstant(val, c)) {
+              state.slotValues[*slotIdx] = zeroExtend(c, op.type.bits());
+            } else {
+              state.slotValues.erase(*slotIdx);
+            }
+          }
+          outFn->appendStore(outBlock, op.va, op.type, addr, val);
+          break;
+        }
+        case il::OpCode::Call: {
+          std::vector<il::ExprId> args;
+          args.reserve(operands.size());
+          for (const il::ExprId a : operands) {
+            args.push_back(cloneAndFoldExpr(input, *outFn, a, valueMap, exprMemo));
+          }
+          const il::OpId newCall = outFn->appendCall(outBlock, op.va, args[0], op.type);
+          if (args.size() > 1) {
+            outFn->setOperands(newCall, args);
+          }
+          if (op.result.valid()) {
+            valueMap[op.result.index()] = outFn->valueRef(outFn->op(newCall).result);
+          }
+          // Conservative: non-state registers may be clobbered by the callee,
+          // while stateRegs stay intact unless overwritten explicitly.
+          clobberNonStateRegs(state);
+          break;
+        }
+        case il::OpCode::Intrinsic: {
+          std::vector<il::ExprId> args;
+          args.reserve(operands.size());
+          for (const il::ExprId a : operands) {
+            args.push_back(cloneAndFoldExpr(input, *outFn, a, valueMap, exprMemo));
+          }
+          const il::OpId intrinOp = outFn->appendIntrinsic(
+              outBlock, op.va, input.nameOf(op.payload), op.type, args);
+          if (op.result.valid() && outFn->op(intrinOp).result.valid()) {
+            valueMap[op.result.index()] = outFn->valueRef(outFn->op(intrinOp).result);
+          }
+          break;
+        }
+        case il::OpCode::Branch: {
+          const il::BlockId tgt = input.targets(op)[0];
+          const SpecializerState outState = projectEdgeState(state);
+          const NodeKey nextKey{tgt.index(),
+                                computeKey(rf, options, input.block(tgt).va, outState)};
+          const il::BlockId nextOut = getOrCreateOutBlock(nextKey, outState);
+          outFn->appendBranch(outBlock, op.va, nextOut);
+          terminated = true;
+          break;
+        }
+        case il::OpCode::CondBranch: {
+          const il::ExprId cond =
+              cloneAndFoldExpr(input, *outFn, operands[0], valueMap, exprMemo);
+          const auto tgts = input.targets(op);
+          const SpecializerState outState = projectEdgeState(state);
+          uint64_t c = 0;
+          if (outFn->asConstant(cond, c)) {
+            const il::BlockId chosen = (c & 1) != 0 ? tgts[0] : tgts[1];
+            const NodeKey nextKey{chosen.index(),
+                                  computeKey(rf, options, input.block(chosen).va, outState)};
+            const il::BlockId nextOut = getOrCreateOutBlock(nextKey, outState);
+            outFn->appendBranch(outBlock, op.va, nextOut);
+          } else {
+            const NodeKey tKey{tgts[0].index(),
+                               computeKey(rf, options, input.block(tgts[0]).va, outState)};
+            const NodeKey fKey{tgts[1].index(),
+                               computeKey(rf, options, input.block(tgts[1]).va, outState)};
+            const il::BlockId tOut = getOrCreateOutBlock(tKey, outState);
+            const il::BlockId fOut = getOrCreateOutBlock(fKey, outState);
+            outFn->appendCondBranch(outBlock, op.va, cond, tOut, fOut);
+          }
+          terminated = true;
+          break;
+        }
+        case il::OpCode::IndirectBranch: {
+          const il::ExprId targetExpr =
+              cloneAndFoldExpr(input, *outFn, operands[0], valueMap, exprMemo);
+          const SpecializerState outState = projectEdgeState(state);
+          uint64_t targetVa = 0;
+          if (outFn->asConstant(targetExpr, targetVa)) {
+            const il::BlockId tgt = input.blockAt(targetVa);
+            if (tgt.valid()) {
+              const NodeKey nextKey{tgt.index(), computeKey(rf, options, targetVa, outState)};
+              const il::BlockId nextOut = getOrCreateOutBlock(nextKey, outState);
+              outFn->appendBranch(outBlock, op.va, nextOut);
+              terminated = true;
+              break;
+            }
+          }
+          std::vector<il::BlockId> outTgts;
+          for (const il::BlockId t : input.targets(op)) {
+            const NodeKey nextKey{t.index(),
+                                  computeKey(rf, options, input.block(t).va, outState)};
+            outTgts.push_back(getOrCreateOutBlock(nextKey, outState));
+          }
+          const il::OpId br = outFn->appendIndirectBranch(outBlock, op.va, targetExpr);
+          if (!outTgts.empty()) {
+            outFn->setTargets(br, outTgts);
+          }
+          terminated = true;
+          break;
+        }
+        case il::OpCode::Return: {
+          const il::OpId ret = outFn->appendReturn(outBlock, op.va);
+          if (!operands.empty()) {
+            const il::ExprId v =
+                cloneAndFoldExpr(input, *outFn, operands[0], valueMap, exprMemo);
+            const il::ExprId retOps[] = {v};
+            outFn->setOperands(ret, retOps);
+          }
+          terminated = true;
+          break;
+        }
+        case il::OpCode::Unreachable:
+          outFn->appendUnreachable(outBlock, op.va);
+          terminated = true;
+          break;
+        case il::OpCode::Unimplemented:
+          outFn->appendUnimplemented(outBlock, op.va, input.nameOf(op.payload));
+          terminated = true;
+          break;
+        case il::OpCode::Phi:
+        case il::OpCode::Count:
+          break;
+      }
+      if (terminated) {
+        break;
+      }
+    }
+  }
+
+  outFn->rebuildEdges();
+  outFn->setMaturity(il::Maturity::Cfg);
+  const il::VerifyReport report = il::verify(*outFn, il::Maturity::Cfg);
+  if (!report.ok()) {
+    return err(DiagCode::VerifyFailure,
+               "Specializer produced invalid IL:\n{}", report.format());
+  }
+  return outFn;
+}
+
+}  // namespace xdec::devirt

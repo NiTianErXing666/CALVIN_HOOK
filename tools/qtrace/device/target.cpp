@@ -17,10 +17,21 @@ bool ResolveTarget(const Config& cfg, Symbolizer* sym, Target* target, std::stri
             return false;
         }
         addr = reinterpret_cast<uint64_t>(p);
+    } else if (cfg.have_offset) {
+        if (cfg.module.empty()) {
+            *err = "target.offset needs target.module";
+            return false;
+        }
+        uint64_t base = 0, end = 0;
+        if (!sym->BaseOf(cfg.module, &base, &end)) {
+            *err = "cannot find module '" + cfg.module + "' for target.offset";
+            return false;
+        }
+        addr = base + cfg.offset;
     } else if (cfg.have_addr) {
         addr = cfg.addr;
     } else {
-        *err = "no target: set target.symbol or target.addr";
+        *err = "no target: set target.symbol, target.offset or target.addr";
         return false;
     }
     if (addr == 0) {
@@ -32,6 +43,7 @@ bool ResolveTarget(const Config& cfg, Symbolizer* sym, Target* target, std::stri
     SymHit hit;
     if (sym->Lookup(addr, &hit)) {
         target->module = hit.module;
+        target->module_base = hit.module_base;
         target->symbol = hit.symbol.empty() ? cfg.symbol : hit.symbol;
     } else {
         target->module = cfg.module;

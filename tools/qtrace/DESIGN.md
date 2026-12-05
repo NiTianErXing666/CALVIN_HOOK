@@ -67,6 +67,42 @@
 （需以"最后一条是 RET"判定，未做）；文件已删除的模块无法符号化；每指令的 vector 分配与符号锁
 （性能项）；limits 只停止记录、不硬停 VM。
 
+### 0.2 xdec 桥：tracedb、trace IR 与 VMP（2026-12-05）
+
+QTRB 的消费端从"人读"扩展到"反编译器可处理"。xdec 全量源码 vendored 在
+`tools/xdec/`（`bash tools/xdec/build.sh` 构建；上游 commit 与本地补丁见 `UPSTREAM.md`）：
+
+- **QTRB v2**：META 追加 `module_base / tramp / target_off / patch_insns`。离线消费者
+  不再靠符号名猜模块基址，也能识别 hook trampoline 里的指令。
+- **tracedb v6 导出**（`qtrace export`，`host/tracedb_export.cpp`）：End 记录切分 invocation；
+  trace.row 存模块偏移，callgraph.row 用 `calleeTarget = image_base + target_off` 做间接锚点，
+  flow.row 写实际分支去向（条件分支的落空方向也写，否则 xdec 的 trace CFG 丢块）。
+  trampoline 行按 `tramp + 4k → target_off + 4k` 映射回函数入口，跳回函数体的合成 `b` 丢弃。
+  实测同一份 libdetect trace：`xdec decompile --engine` 还原出 fopen/fread/strstr/
+  snprintf/NewStringUTF 的完整执行路径。
+- **trace IR**（`xdec/qtrace_ir.py`）：跑 `xdec observe --to ssa --engine`，按模块偏移把每条
+  执行指令与 lifted/SSA IL 对齐，附上寄存器 before/after、内存读写值、调用实参与字符串、
+  实际去向；输出 `trace.ir.json`，覆盖率为执行 PC / 静态提升指令。
+- **VMP 恢复**（`xdec/vmp_handlers.py` + `lift_qvm.py`）：间接跳转终止的块 = dispatcher，
+  其后继 = handler entry，每个 invocation 记录 handler 执行序列；从 trace 的连续 1 字节读
+  恢复字节码；用执行序列推出 opcode→handler 映射，再用 `xdec::il::FunctionBuilder` 构建
+  虚拟 `il::Function`，`decompile_from_il` 出 C，`il::Interpreter` 与 trace 返回值位精确比对。
+  样本 `test/qvm.c`（直接线程化 8 指令 VM）实测：6 个 handler、15 字节字节码、
+  `return 0x3c6ef372fe94f822`，IL 解释器与实机 trace 一致。为让 `observe` 能用 trace 覆盖，
+  xdec 的 `observe` 增加了 `--engine`（vendored 补丁 `tools/xdec/patches/0001-*.patch`）。
+- **真实 VMP 实测**（2026-12-05）：VMPacker 把 22 条 ARM64 指令虚拟化成 505 B 字节码，
+  执行膨胀 307×；xdec 从解释器 trace 还原出描述符表、字节码 XOR 解密
+  （`key = token >> 24`）、逆向 PC 解码（`op ^ (key ^ ((pc*0xb9)&0xff))`）、0xee 停机
+  和 `blr` 函数指针 handler 表，并直接反编译出 18 个 handler（PUSH_REG/POP_REG 等）。
+  amice v0.1.6-beta.2 的 LLVM 级 VMP 膨胀 42×，xdec 还原成
+  `while (true) { switch (op) { case 0x0..0x10 } }`，仍有 3,329 个 MBA 表达式。
+  为此 tracer 修正：入口捕获 **x9–x17**（VMPacker 的 token 在 x16，原实现只存 x0–x8，
+  VM 会返回 0）；新增 `target.offset` 供 strip 后的解释器入口使用；`vmp_handlers.py`
+  增加 `call_dispatchers`（`blr` 型 handler 表）。样本输出在 `traces/vmpacker-interp.c`
+  与 `traces/amice-interp.c`。
+
+完整设计与真实 VMP 的扩展点见 `xdec/README.md`；`xdec/demo-qvm.sh` 可离线复现。
+
 ---
 
 ## 1. 总体形态

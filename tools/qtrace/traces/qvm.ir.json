@@ -1,0 +1,5050 @@
+{
+ "tool": "qtrace_ir",
+ "version": 1,
+ "trace": {
+  "module": "libqtarget.so",
+  "target": "vm_run",
+  "signature": "",
+  "pid": 25650,
+  "tid": 25650,
+  "module_base": 526010064896,
+  "target_off": 19892,
+  "patch_insns": 1
+ },
+ "image": "traces/qvm-libqtarget.so",
+ "function": {
+  "entry": 19892,
+  "lifted_instructions": 63
+ },
+ "lifted_blocks": [
+  {
+   "name": "b0",
+   "start": 19892,
+   "end": 19896
+  },
+  {
+   "name": "b1",
+   "start": 19896,
+   "end": 19912
+  },
+  {
+   "name": "b2",
+   "start": 19928,
+   "end": 19952
+  },
+  {
+   "name": "b3",
+   "start": 19952,
+   "end": 19968
+  },
+  {
+   "name": "b4",
+   "start": 19968,
+   "end": 19984
+  },
+  {
+   "name": "b5",
+   "start": 19984,
+   "end": 19996
+  },
+  {
+   "name": "b6",
+   "start": 19996,
+   "end": 20020
+  },
+  {
+   "name": "b7",
+   "start": 20020,
+   "end": 20032
+  },
+  {
+   "name": "b8",
+   "start": 20032,
+   "end": 20044
+  },
+  {
+   "name": "b9",
+   "start": 20044,
+   "end": 20048
+  },
+  {
+   "name": "b10",
+   "start": 20048,
+   "end": 20072
+  },
+  {
+   "name": "b11",
+   "start": 20108,
+   "end": 20136
+  },
+  {
+   "name": "b12",
+   "start": 20140,
+   "end": 20180
+  },
+  {
+   "name": "b13",
+   "start": 19912,
+   "end": 19912
+  },
+  {
+   "name": "b14",
+   "start": 19920,
+   "end": 19920
+  },
+  {
+   "name": "b15",
+   "start": 20072,
+   "end": 20072
+  },
+  {
+   "name": "b16",
+   "start": 20136,
+   "end": 20136
+  },
+  {
+   "name": "b17",
+   "start": 20180,
+   "end": 20180
+  }
+ ],
+ "invocations": [
+  {
+   "insns": [
+    {
+     "n": 1,
+     "asm": "\tcbnz\tw1, #0x8",
+     "sym": "orig(vm_run)+0x0",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19892,
+     "il": [
+      "%0 = read w1",
+      "br b1"
+     ],
+     "ssa": [
+      "br b1"
+     ],
+     "block": "b0",
+     "taken_to": 19896,
+     "flow": "branch"
+    },
+    {
+     "n": 3,
+     "asm": "\tldrb\tw11, [x0]",
+     "sym": "vm_run+0x4",
+     "flags": 0,
+     "regs": {
+      "11": [
+       0,
+       1
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010067066,
+       "size": 1,
+       "value": 1,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 19896,
+     "il": [
+      "%1 = read x0",
+      "%2 = load:i8 add:i64(val:i64(%1), const:i64(0x0))",
+      "write w11, zext:i32(val:i8(%2))"
+     ],
+     "ssa": [],
+     "block": "b1"
+    },
+    {
+     "n": 4,
+     "asm": "\tmov\tx8, x0",
+     "sym": "vm_run+0x8",
+     "flags": 0,
+     "regs": {
+      "8": [
+       12380595858994211074,
+       526010067066
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19900,
+     "il": [
+      "%3 = read x0",
+      "write x8, val:i64(%3)"
+     ],
+     "ssa": [],
+     "block": "b1"
+    },
+    {
+     "n": 5,
+     "asm": "\tcmp\tw11, #0xc",
+     "sym": "vm_run+0xc",
+     "flags": 0,
+     "regs": {
+      "32": [
+       0,
+       2147483648
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19904,
+     "il": [
+      "%4 = read w11",
+      "write nzcv, flagdef:sub.32(val:i32(%4), const:i32(0xc))"
+     ],
+     "ssa": [],
+     "block": "b1"
+    },
+    {
+     "n": 6,
+     "asm": "\tb.ls\t#0x14",
+     "sym": "vm_run+0x10",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19908,
+     "il": [
+      "%5 = read nzcv",
+      "br b2"
+     ],
+     "ssa": [
+      "br b2"
+     ],
+     "block": "b1",
+     "taken_to": 19928,
+     "flow": "branch"
+    },
+    {
+     "n": 7,
+     "asm": "\tnop",
+     "sym": "vm_run+0x24",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19928,
+     "il": [
+      "nop"
+     ],
+     "ssa": [
+      "nop"
+     ],
+     "block": "b2"
+    },
+    {
+     "n": 8,
+     "asm": "\tadr\tx9, #16972",
+     "sym": "vm_run+0x28",
+     "flags": 0,
+     "regs": {
+      "9": [
+       0,
+       526010101800
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19932,
+     "il": [
+      "write x9, const:i64(0x9028)"
+     ],
+     "ssa": [],
+     "block": "b2"
+    },
+    {
+     "n": 9,
+     "asm": "\tmov\tx0, xzr",
+     "sym": "vm_run+0x2c",
+     "flags": 0,
+     "regs": {
+      "0": [
+       526010067066,
+       0
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19936,
+     "il": [
+      "%6 = read xzr",
+      "write x0, val:i64(%6)"
+     ],
+     "ssa": [],
+     "block": "b2"
+    },
+    {
+     "n": 10,
+     "asm": "\tldr\tx12, [x9, w11, uxtw #3]",
+     "sym": "vm_run+0x30",
+     "flags": 0,
+     "regs": {
+      "12": [
+       0,
+       526010084848
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010101808,
+       "size": 8,
+       "value": 526010084848,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 19940,
+     "il": [
+      "%7 = read x11",
+      "%8 = read x9",
+      "%9 = load:i64 add:i64(val:i64(%8), shl:i64(zext:i64(trunc:i32(val:i64(%7))), const:i64(0x3)))",
+      "write x12, val:i64(%9)"
+     ],
+     "ssa": [],
+     "block": "b2"
+    },
+    {
+     "n": 11,
+     "asm": "\tmov\tw10, #0x1",
+     "sym": "vm_run+0x34",
+     "flags": 0,
+     "regs": {
+      "10": [
+       0,
+       1
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19944,
+     "il": [
+      "write w10, const:i32(0x1)"
+     ],
+     "ssa": [],
+     "block": "b2"
+    },
+    {
+     "n": 12,
+     "asm": "\tbr\tx12",
+     "sym": "vm_run+0x38",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19948,
+     "il": [
+      "%10 = read x12",
+      "br b3"
+     ],
+     "ssa": [
+      "br b3"
+     ],
+     "block": "b2",
+     "taken_to": 19952,
+     "flow": "branch"
+    },
+    {
+     "n": 13,
+     "asm": "\tadd\tw11, w10, #0x1",
+     "sym": "vm_run+0x3c",
+     "flags": 0,
+     "regs": {
+      "11": [
+       1,
+       2
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19952,
+     "il": [
+      "%11 = read w10",
+      "write w11, add:i32(val:i32(%11), const:i32(0x1))"
+     ],
+     "ssa": [
+      "%100 = phi:i32(const:i32(0x1), add:i32(val:i32(%102), const:i32(0x4))) !from(ssa-optimize)"
+     ],
+     "block": "b3"
+    },
+    {
+     "n": 14,
+     "asm": "\tldrb\tw0, [x8, w10, uxtw]",
+     "sym": "vm_run+0x40",
+     "flags": 0,
+     "regs": {
+      "0": [
+       0,
+       5
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010067067,
+       "size": 1,
+       "value": 5,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 19956,
+     "il": [
+      "%12 = read x10",
+      "%13 = read x8",
+      "%14 = load:i8 add:i64(val:i64(%13), shl:i64(zext:i64(trunc:i32(val:i64(%12))), const:i64(0x0)))",
+      "write w0, zext:i32(val:i8(%14))"
+     ],
+     "ssa": [
+      "%14 = load:i8 add:i64(entry:i64(x0), zext:i64(val:i32(%100)))"
+     ],
+     "block": "b3"
+    },
+    {
+     "n": 15,
+     "asm": "\tcmp\tw11, w1",
+     "sym": "vm_run+0x44",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19960,
+     "il": [
+      "%15 = read w11",
+      "%16 = read w1",
+      "write nzcv, flagdef:sub.32(val:i32(%15), shl:i32(val:i32(%16), const:i32(0x0)))"
+     ],
+     "ssa": [],
+     "block": "b3"
+    },
+    {
+     "n": 16,
+     "asm": "\tb.hs\t#0x50",
+     "sym": "vm_run+0x48",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19964,
+     "il": [
+      "%17 = read nzcv",
+      "br b4"
+     ],
+     "ssa": [
+      "br b4"
+     ],
+     "block": "b3",
+     "taken_to": 19968,
+     "flow": "branch"
+    },
+    {
+     "n": 17,
+     "asm": "\tldrb\tw11, [x8, w11, uxtw]",
+     "sym": "vm_run+0x4c",
+     "flags": 0,
+     "regs": {
+      "11": [
+       2,
+       4
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010067068,
+       "size": 1,
+       "value": 4,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 19968,
+     "il": [
+      "%18 = read x11",
+      "%19 = read x8",
+      "%20 = load:i8 add:i64(val:i64(%19), shl:i64(zext:i64(trunc:i32(val:i64(%18))), const:i64(0x0)))",
+      "write w11, zext:i32(val:i8(%20))"
+     ],
+     "ssa": [
+      "%88 = phi:i64(zext:i64(val:i8(%14)), val:i64(%59), add:i64(val:i64(%68), val:i64(%88)), xor:i64(mul:i64(zext:i64(val:i8(%76)), const:i64(0x9e3779b97f4a7c15)), val:i64(%88))) !from(ssa-construct) !note(\"reg:x0\")",
+      "%102 = phi:i32(val:i32(%100), add:i32(val:i32(%102), const:i32(0x4)), add:i32(val:i32(%102), const:i32(0x2)), add:i32(val:i32(%102), const:i32(0x2))) !from(ssa-optimize)",
+      "%103 = phi:i32(add:i32(val:i32(%100), const:i32(0x1)), add:i32(val:i32(%102), const:i32(0x5)), add:i32(val:i32(%102), const:i32(0x3)), add:i32(val:i32(%102), const:i32(0x3))) !from(ssa-optimize)",
+      "%20 = load:i8 add:i64(entry:i64(x0), zext:i64(val:i32(%103)))"
+     ],
+     "block": "b4"
+    },
+    {
+     "n": 18,
+     "asm": "\tmov\tw12, #0x2",
+     "sym": "vm_run+0x50",
+     "flags": 0,
+     "regs": {
+      "12": [
+       526010084848,
+       2
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19972,
+     "il": [
+      "write w12, const:i32(0x2)"
+     ],
+     "ssa": [],
+     "block": "b4"
+    },
+    {
+     "n": 19,
+     "asm": "\tcmp\tw11, #0xc",
+     "sym": "vm_run+0x54",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19976,
+     "il": [
+      "%21 = read w11",
+      "write nzcv, flagdef:sub.32(val:i32(%21), const:i32(0xc))"
+     ],
+     "ssa": [],
+     "block": "b4"
+    },
+    {
+     "n": 20,
+     "asm": "\tb.hi\t#-0x44",
+     "sym": "vm_run+0x58",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19980,
+     "il": [
+      "%22 = read nzcv",
+      "br b5"
+     ],
+     "ssa": [
+      "br b5"
+     ],
+     "block": "b4",
+     "taken_to": 19984,
+     "flow": "branch"
+    },
+    {
+     "n": 21,
+     "asm": "\tldr\tx13, [x9, w11, uxtw #3]",
+     "sym": "vm_run+0x5c",
+     "flags": 0,
+     "regs": {
+      "13": [
+       0,
+       526010084892
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010101832,
+       "size": 8,
+       "value": 526010084892,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 19984,
+     "il": [
+      "%23 = read x11",
+      "%24 = read x9",
+      "%25 = load:i64 add:i64(val:i64(%24), shl:i64(zext:i64(trunc:i32(val:i64(%23))), const:i64(0x3)))",
+      "write x13, val:i64(%25)"
+     ],
+     "ssa": [
+      "%25 = load:i64 add:i64(shl:i64(zext:i64(val:i8(%20)), const:i64(0x3)), const:i64(0x9028))"
+     ],
+     "block": "b5"
+    },
+    {
+     "n": 22,
+     "asm": "\tadd\tw10, w10, w12",
+     "sym": "vm_run+0x60",
+     "flags": 0,
+     "regs": {
+      "10": [
+       1,
+       3
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19988,
+     "il": [
+      "%26 = read w10",
+      "%27 = read w12",
+      "write w10, add:i32(val:i32(%26), shl:i32(val:i32(%27), const:i32(0x0)))"
+     ],
+     "ssa": [],
+     "block": "b5"
+    },
+    {
+     "n": 23,
+     "asm": "\tbr\tx13",
+     "sym": "vm_run+0x64",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19992,
+     "il": [
+      "%28 = read x13",
+      "brind val:i64(%28) -> [b6, b9, b11, b12]"
+     ],
+     "ssa": [
+      "brind val:i64(%25) -> [b6, b9, b11, b12]"
+     ],
+     "block": "b5",
+     "taken_to": 19996,
+     "flow": "branch"
+    },
+    {
+     "n": 24,
+     "asm": "\tldrb\tw12, [x8, w10, uxtw]",
+     "sym": "vm_run+0x68",
+     "flags": 0,
+     "regs": {
+      "12": [
+       2,
+       0
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010067069,
+       "size": 1,
+       "value": 0,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 19996,
+     "il": [
+      "%29 = read x10",
+      "%30 = read x8",
+      "%31 = load:i8 add:i64(val:i64(%30), shl:i64(zext:i64(trunc:i32(val:i64(%29))), const:i64(0x0)))",
+      "write w12, zext:i32(val:i8(%31))"
+     ],
+     "ssa": [
+      "%31 = load:i8 add:i64(entry:i64(x0), zext:i64(add:i32(val:i32(%102), const:i32(0x2))))"
+     ],
+     "block": "b6"
+    },
+    {
+     "n": 25,
+     "asm": "\tadd\tw11, w10, #0x1",
+     "sym": "vm_run+0x6c",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20000,
+     "il": [
+      "%32 = read w10",
+      "write w11, add:i32(val:i32(%32), const:i32(0x1))"
+     ],
+     "ssa": [],
+     "block": "b6"
+    },
+    {
+     "n": 26,
+     "asm": "\tcmp\tw11, w1",
+     "sym": "vm_run+0x70",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20004,
+     "il": [
+      "%33 = read w11",
+      "%34 = read w1",
+      "write nzcv, flagdef:sub.32(val:i32(%33), shl:i32(val:i32(%34), const:i32(0x0)))"
+     ],
+     "ssa": [],
+     "block": "b6"
+    },
+    {
+     "n": 27,
+     "asm": "\tand\tx12, x12, #0x7",
+     "sym": "vm_run+0x74",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20008,
+     "il": [
+      "%35 = read x12",
+      "write x12, and:i64(val:i64(%35), const:i64(0x7))"
+     ],
+     "ssa": [],
+     "block": "b6"
+    },
+    {
+     "n": 28,
+     "asm": "\tstr\tx0, [x2, x12, lsl #3]",
+     "sym": "vm_run+0x78",
+     "flags": 0,
+     "regs": {},
+     "mem": [
+      {
+       "op": "w",
+       "addr": 548948889552,
+       "size": 8,
+       "value": 5,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 20012,
+     "il": [
+      "%36 = read x12",
+      "%37 = read x2",
+      "%38 = read x0",
+      "store:i64 add:i64(val:i64(%37), shl:i64(zext:i64(trunc:i64(val:i64(%36))), const:i64(0x3))), val:i64(%38)"
+     ],
+     "ssa": [
+      "store:i64 add:i64(entry:i64(x2), shl:i64(and:i64(zext:i64(val:i8(%31)), const:i64(0x7)), const:i64(0x3))), val:i64(%88)"
+     ],
+     "block": "b6"
+    },
+    {
+     "n": 29,
+     "asm": "\tb.hs\t#0x1c",
+     "sym": "vm_run+0x7c",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20016,
+     "il": [
+      "%39 = read nzcv",
+      "br b7"
+     ],
+     "ssa": [
+      "br b7"
+     ],
+     "block": "b6",
+     "taken_to": 20020,
+     "flow": "branch"
+    },
+    {
+     "n": 30,
+     "asm": "\tldrb\tw11, [x8, w11, uxtw]",
+     "sym": "vm_run+0x80",
+     "flags": 0,
+     "regs": {
+      "11": [
+       4,
+       1
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010067070,
+       "size": 1,
+       "value": 1,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 20020,
+     "il": [
+      "%40 = read x11",
+      "%41 = read x8",
+      "%42 = load:i8 add:i64(val:i64(%41), shl:i64(zext:i64(trunc:i32(val:i64(%40))), const:i64(0x0)))",
+      "write w11, zext:i32(val:i8(%42))"
+     ],
+     "ssa": [
+      "%42 = load:i8 add:i64(entry:i64(x0), zext:i64(add:i32(val:i32(%102), const:i32(0x3))))"
+     ],
+     "block": "b7"
+    },
+    {
+     "n": 31,
+     "asm": "\tcmp\tw11, #0xc",
+     "sym": "vm_run+0x84",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20024,
+     "il": [
+      "%43 = read w11",
+      "write nzcv, flagdef:sub.32(val:i32(%43), const:i32(0xc))"
+     ],
+     "ssa": [],
+     "block": "b7"
+    },
+    {
+     "n": 32,
+     "asm": "\tb.hi\t#-0x74",
+     "sym": "vm_run+0x88",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20028,
+     "il": [
+      "%44 = read nzcv",
+      "br b8"
+     ],
+     "ssa": [
+      "br b8"
+     ],
+     "block": "b7",
+     "taken_to": 20032,
+     "flow": "branch"
+    },
+    {
+     "n": 33,
+     "asm": "\tldr\tx12, [x9, w11, uxtw #3]",
+     "sym": "vm_run+0x8c",
+     "flags": 0,
+     "regs": {
+      "12": [
+       0,
+       526010084848
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010101808,
+       "size": 8,
+       "value": 526010084848,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 20032,
+     "il": [
+      "%45 = read x11",
+      "%46 = read x9",
+      "%47 = load:i64 add:i64(val:i64(%46), shl:i64(zext:i64(trunc:i32(val:i64(%45))), const:i64(0x3)))",
+      "write x12, val:i64(%47)"
+     ],
+     "ssa": [
+      "%47 = load:i64 add:i64(shl:i64(zext:i64(val:i8(%42)), const:i64(0x3)), const:i64(0x9028))"
+     ],
+     "block": "b8"
+    },
+    {
+     "n": 34,
+     "asm": "\tadd\tw10, w10, #0x2",
+     "sym": "vm_run+0x90",
+     "flags": 0,
+     "regs": {
+      "10": [
+       3,
+       5
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20036,
+     "il": [
+      "%48 = read w10",
+      "write w10, add:i32(val:i32(%48), const:i32(0x2))"
+     ],
+     "ssa": [],
+     "block": "b8"
+    },
+    {
+     "n": 35,
+     "asm": "\tbr\tx12",
+     "sym": "vm_run+0x94",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20040,
+     "il": [
+      "%49 = read x12",
+      "brind val:i64(%49) -> [b3, b10]"
+     ],
+     "ssa": [
+      "brind val:i64(%47) -> [b3, b10]"
+     ],
+     "block": "b8",
+     "taken_to": 19952,
+     "flow": "branch"
+    },
+    {
+     "n": 36,
+     "asm": "\tadd\tw11, w10, #0x1",
+     "sym": "vm_run+0x3c",
+     "flags": 0,
+     "regs": {
+      "11": [
+       1,
+       6
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19952,
+     "il": [
+      "%11 = read w10",
+      "write w11, add:i32(val:i32(%11), const:i32(0x1))"
+     ],
+     "ssa": [
+      "%100 = phi:i32(const:i32(0x1), add:i32(val:i32(%102), const:i32(0x4))) !from(ssa-optimize)"
+     ],
+     "block": "b3"
+    },
+    {
+     "n": 37,
+     "asm": "\tldrb\tw0, [x8, w10, uxtw]",
+     "sym": "vm_run+0x40",
+     "flags": 0,
+     "regs": {
+      "0": [
+       5,
+       3
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010067071,
+       "size": 1,
+       "value": 3,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 19956,
+     "il": [
+      "%12 = read x10",
+      "%13 = read x8",
+      "%14 = load:i8 add:i64(val:i64(%13), shl:i64(zext:i64(trunc:i32(val:i64(%12))), const:i64(0x0)))",
+      "write w0, zext:i32(val:i8(%14))"
+     ],
+     "ssa": [
+      "%14 = load:i8 add:i64(entry:i64(x0), zext:i64(val:i32(%100)))"
+     ],
+     "block": "b3"
+    },
+    {
+     "n": 38,
+     "asm": "\tcmp\tw11, w1",
+     "sym": "vm_run+0x44",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19960,
+     "il": [
+      "%15 = read w11",
+      "%16 = read w1",
+      "write nzcv, flagdef:sub.32(val:i32(%15), shl:i32(val:i32(%16), const:i32(0x0)))"
+     ],
+     "ssa": [],
+     "block": "b3"
+    },
+    {
+     "n": 39,
+     "asm": "\tb.hs\t#0x50",
+     "sym": "vm_run+0x48",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19964,
+     "il": [
+      "%17 = read nzcv",
+      "br b4"
+     ],
+     "ssa": [
+      "br b4"
+     ],
+     "block": "b3",
+     "taken_to": 19968,
+     "flow": "branch"
+    },
+    {
+     "n": 40,
+     "asm": "\tldrb\tw11, [x8, w11, uxtw]",
+     "sym": "vm_run+0x4c",
+     "flags": 0,
+     "regs": {
+      "11": [
+       6,
+       2
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010067072,
+       "size": 1,
+       "value": 2,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 19968,
+     "il": [
+      "%18 = read x11",
+      "%19 = read x8",
+      "%20 = load:i8 add:i64(val:i64(%19), shl:i64(zext:i64(trunc:i32(val:i64(%18))), const:i64(0x0)))",
+      "write w11, zext:i32(val:i8(%20))"
+     ],
+     "ssa": [
+      "%88 = phi:i64(zext:i64(val:i8(%14)), val:i64(%59), add:i64(val:i64(%68), val:i64(%88)), xor:i64(mul:i64(zext:i64(val:i8(%76)), const:i64(0x9e3779b97f4a7c15)), val:i64(%88))) !from(ssa-construct) !note(\"reg:x0\")",
+      "%102 = phi:i32(val:i32(%100), add:i32(val:i32(%102), const:i32(0x4)), add:i32(val:i32(%102), const:i32(0x2)), add:i32(val:i32(%102), const:i32(0x2))) !from(ssa-optimize)",
+      "%103 = phi:i32(add:i32(val:i32(%100), const:i32(0x1)), add:i32(val:i32(%102), const:i32(0x5)), add:i32(val:i32(%102), const:i32(0x3)), add:i32(val:i32(%102), const:i32(0x3))) !from(ssa-optimize)",
+      "%20 = load:i8 add:i64(entry:i64(x0), zext:i64(val:i32(%103)))"
+     ],
+     "block": "b4"
+    },
+    {
+     "n": 41,
+     "asm": "\tmov\tw12, #0x2",
+     "sym": "vm_run+0x50",
+     "flags": 0,
+     "regs": {
+      "12": [
+       526010084848,
+       2
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19972,
+     "il": [
+      "write w12, const:i32(0x2)"
+     ],
+     "ssa": [],
+     "block": "b4"
+    },
+    {
+     "n": 42,
+     "asm": "\tcmp\tw11, #0xc",
+     "sym": "vm_run+0x54",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19976,
+     "il": [
+      "%21 = read w11",
+      "write nzcv, flagdef:sub.32(val:i32(%21), const:i32(0xc))"
+     ],
+     "ssa": [],
+     "block": "b4"
+    },
+    {
+     "n": 43,
+     "asm": "\tb.hi\t#-0x44",
+     "sym": "vm_run+0x58",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19980,
+     "il": [
+      "%22 = read nzcv",
+      "br b5"
+     ],
+     "ssa": [
+      "br b5"
+     ],
+     "block": "b4",
+     "taken_to": 19984,
+     "flow": "branch"
+    },
+    {
+     "n": 44,
+     "asm": "\tldr\tx13, [x9, w11, uxtw #3]",
+     "sym": "vm_run+0x5c",
+     "flags": 0,
+     "regs": {
+      "13": [
+       526010084892,
+       526010085004
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010101816,
+       "size": 8,
+       "value": 526010085004,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 19984,
+     "il": [
+      "%23 = read x11",
+      "%24 = read x9",
+      "%25 = load:i64 add:i64(val:i64(%24), shl:i64(zext:i64(trunc:i32(val:i64(%23))), const:i64(0x3)))",
+      "write x13, val:i64(%25)"
+     ],
+     "ssa": [
+      "%25 = load:i64 add:i64(shl:i64(zext:i64(val:i8(%20)), const:i64(0x3)), const:i64(0x9028))"
+     ],
+     "block": "b5"
+    },
+    {
+     "n": 45,
+     "asm": "\tadd\tw10, w10, w12",
+     "sym": "vm_run+0x60",
+     "flags": 0,
+     "regs": {
+      "10": [
+       5,
+       7
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19988,
+     "il": [
+      "%26 = read w10",
+      "%27 = read w12",
+      "write w10, add:i32(val:i32(%26), shl:i32(val:i32(%27), const:i32(0x0)))"
+     ],
+     "ssa": [],
+     "block": "b5"
+    },
+    {
+     "n": 46,
+     "asm": "\tbr\tx13",
+     "sym": "vm_run+0x64",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19992,
+     "il": [
+      "%28 = read x13",
+      "brind val:i64(%28) -> [b6, b9, b11, b12]"
+     ],
+     "ssa": [
+      "brind val:i64(%25) -> [b6, b9, b11, b12]"
+     ],
+     "block": "b5",
+     "taken_to": 20108,
+     "flow": "branch"
+    },
+    {
+     "n": 47,
+     "asm": "\tldrb\tw11, [x8, w10, uxtw]",
+     "sym": "vm_run+0xd8",
+     "flags": 0,
+     "regs": {
+      "11": [
+       2,
+       0
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010067073,
+       "size": 1,
+       "value": 0,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 20108,
+     "il": [
+      "%61 = read x10",
+      "%62 = read x8",
+      "%63 = load:i8 add:i64(val:i64(%62), shl:i64(zext:i64(trunc:i32(val:i64(%61))), const:i64(0x0)))",
+      "write w11, zext:i32(val:i8(%63))"
+     ],
+     "ssa": [
+      "%63 = load:i8 add:i64(entry:i64(x0), zext:i64(add:i32(val:i32(%102), const:i32(0x2))))"
+     ],
+     "block": "b11"
+    },
+    {
+     "n": 48,
+     "asm": "\tand\tx12, x11, #0x7",
+     "sym": "vm_run+0xdc",
+     "flags": 0,
+     "regs": {
+      "12": [
+       2,
+       0
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20112,
+     "il": [
+      "%64 = read x11",
+      "write x12, and:i64(val:i64(%64), const:i64(0x7))"
+     ],
+     "ssa": [],
+     "block": "b11"
+    },
+    {
+     "n": 49,
+     "asm": "\tadd\tw11, w10, #0x1",
+     "sym": "vm_run+0xe0",
+     "flags": 0,
+     "regs": {
+      "11": [
+       0,
+       8
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20116,
+     "il": [
+      "%65 = read w10",
+      "write w11, add:i32(val:i32(%65), const:i32(0x1))"
+     ],
+     "ssa": [],
+     "block": "b11"
+    },
+    {
+     "n": 50,
+     "asm": "\tldr\tx12, [x2, x12, lsl #3]",
+     "sym": "vm_run+0xe4",
+     "flags": 0,
+     "regs": {
+      "12": [
+       0,
+       5
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 548948889552,
+       "size": 8,
+       "value": 5,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 20120,
+     "il": [
+      "%66 = read x12",
+      "%67 = read x2",
+      "%68 = load:i64 add:i64(val:i64(%67), shl:i64(zext:i64(trunc:i64(val:i64(%66))), const:i64(0x3)))",
+      "write x12, val:i64(%68)"
+     ],
+     "ssa": [
+      "%68 = load:i64 add:i64(entry:i64(x2), shl:i64(and:i64(zext:i64(val:i8(%63)), const:i64(0x7)), const:i64(0x3)))"
+     ],
+     "block": "b11"
+    },
+    {
+     "n": 51,
+     "asm": "\tcmp\tw11, w1",
+     "sym": "vm_run+0xe8",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20124,
+     "il": [
+      "%69 = read w11",
+      "%70 = read w1",
+      "write nzcv, flagdef:sub.32(val:i32(%69), shl:i32(val:i32(%70), const:i32(0x0)))"
+     ],
+     "ssa": [],
+     "block": "b11"
+    },
+    {
+     "n": 52,
+     "asm": "\tadd\tx0, x12, x0",
+     "sym": "vm_run+0xec",
+     "flags": 0,
+     "regs": {
+      "0": [
+       3,
+       8
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20128,
+     "il": [
+      "%71 = read x12",
+      "%72 = read x0",
+      "write x0, add:i64(val:i64(%71), shl:i64(val:i64(%72), const:i64(0x0)))"
+     ],
+     "ssa": [],
+     "block": "b11"
+    },
+    {
+     "n": 53,
+     "asm": "\tb.lo\t#-0xa4",
+     "sym": "vm_run+0xf0",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20132,
+     "il": [
+      "%73 = read nzcv",
+      "br b4"
+     ],
+     "ssa": [
+      "br b4"
+     ],
+     "block": "b11",
+     "taken_to": 19968,
+     "flow": "branch"
+    },
+    {
+     "n": 54,
+     "asm": "\tldrb\tw11, [x8, w11, uxtw]",
+     "sym": "vm_run+0x4c",
+     "flags": 0,
+     "regs": {
+      "11": [
+       8,
+       3
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010067074,
+       "size": 1,
+       "value": 3,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 19968,
+     "il": [
+      "%18 = read x11",
+      "%19 = read x8",
+      "%20 = load:i8 add:i64(val:i64(%19), shl:i64(zext:i64(trunc:i32(val:i64(%18))), const:i64(0x0)))",
+      "write w11, zext:i32(val:i8(%20))"
+     ],
+     "ssa": [
+      "%88 = phi:i64(zext:i64(val:i8(%14)), val:i64(%59), add:i64(val:i64(%68), val:i64(%88)), xor:i64(mul:i64(zext:i64(val:i8(%76)), const:i64(0x9e3779b97f4a7c15)), val:i64(%88))) !from(ssa-construct) !note(\"reg:x0\")",
+      "%102 = phi:i32(val:i32(%100), add:i32(val:i32(%102), const:i32(0x4)), add:i32(val:i32(%102), const:i32(0x2)), add:i32(val:i32(%102), const:i32(0x2))) !from(ssa-optimize)",
+      "%103 = phi:i32(add:i32(val:i32(%100), const:i32(0x1)), add:i32(val:i32(%102), const:i32(0x5)), add:i32(val:i32(%102), const:i32(0x3)), add:i32(val:i32(%102), const:i32(0x3))) !from(ssa-optimize)",
+      "%20 = load:i8 add:i64(entry:i64(x0), zext:i64(val:i32(%103)))"
+     ],
+     "block": "b4"
+    },
+    {
+     "n": 55,
+     "asm": "\tmov\tw12, #0x2",
+     "sym": "vm_run+0x50",
+     "flags": 0,
+     "regs": {
+      "12": [
+       5,
+       2
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19972,
+     "il": [
+      "write w12, const:i32(0x2)"
+     ],
+     "ssa": [],
+     "block": "b4"
+    },
+    {
+     "n": 56,
+     "asm": "\tcmp\tw11, #0xc",
+     "sym": "vm_run+0x54",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19976,
+     "il": [
+      "%21 = read w11",
+      "write nzcv, flagdef:sub.32(val:i32(%21), const:i32(0xc))"
+     ],
+     "ssa": [],
+     "block": "b4"
+    },
+    {
+     "n": 57,
+     "asm": "\tb.hi\t#-0x44",
+     "sym": "vm_run+0x58",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19980,
+     "il": [
+      "%22 = read nzcv",
+      "br b5"
+     ],
+     "ssa": [
+      "br b5"
+     ],
+     "block": "b4",
+     "taken_to": 19984,
+     "flow": "branch"
+    },
+    {
+     "n": 58,
+     "asm": "\tldr\tx13, [x9, w11, uxtw #3]",
+     "sym": "vm_run+0x5c",
+     "flags": 0,
+     "regs": {
+      "13": [
+       526010085004,
+       526010085036
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010101824,
+       "size": 8,
+       "value": 526010085036,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 19984,
+     "il": [
+      "%23 = read x11",
+      "%24 = read x9",
+      "%25 = load:i64 add:i64(val:i64(%24), shl:i64(zext:i64(trunc:i32(val:i64(%23))), const:i64(0x3)))",
+      "write x13, val:i64(%25)"
+     ],
+     "ssa": [
+      "%25 = load:i64 add:i64(shl:i64(zext:i64(val:i8(%20)), const:i64(0x3)), const:i64(0x9028))"
+     ],
+     "block": "b5"
+    },
+    {
+     "n": 59,
+     "asm": "\tadd\tw10, w10, w12",
+     "sym": "vm_run+0x60",
+     "flags": 0,
+     "regs": {
+      "10": [
+       7,
+       9
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19988,
+     "il": [
+      "%26 = read w10",
+      "%27 = read w12",
+      "write w10, add:i32(val:i32(%26), shl:i32(val:i32(%27), const:i32(0x0)))"
+     ],
+     "ssa": [],
+     "block": "b5"
+    },
+    {
+     "n": 60,
+     "asm": "\tbr\tx13",
+     "sym": "vm_run+0x64",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19992,
+     "il": [
+      "%28 = read x13",
+      "brind val:i64(%28) -> [b6, b9, b11, b12]"
+     ],
+     "ssa": [
+      "brind val:i64(%25) -> [b6, b9, b11, b12]"
+     ],
+     "block": "b5",
+     "taken_to": 20140,
+     "flow": "branch"
+    },
+    {
+     "n": 61,
+     "asm": "\tmov\tx12, #0x7c15",
+     "sym": "vm_run+0xf8",
+     "flags": 0,
+     "regs": {
+      "12": [
+       2,
+       31765
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20140,
+     "il": [
+      "write x12, const:i64(0x7c15)"
+     ],
+     "ssa": [],
+     "block": "b12"
+    },
+    {
+     "n": 62,
+     "asm": "\tldrb\tw11, [x8, w10, uxtw]",
+     "sym": "vm_run+0xfc",
+     "flags": 0,
+     "regs": {
+      "11": [
+       3,
+       2
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010067075,
+       "size": 1,
+       "value": 2,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 20144,
+     "il": [
+      "%74 = read x10",
+      "%75 = read x8",
+      "%76 = load:i8 add:i64(val:i64(%75), shl:i64(zext:i64(trunc:i32(val:i64(%74))), const:i64(0x0)))",
+      "write w11, zext:i32(val:i8(%76))"
+     ],
+     "ssa": [
+      "%76 = load:i8 add:i64(entry:i64(x0), zext:i64(add:i32(val:i32(%102), const:i32(0x2))))"
+     ],
+     "block": "b12"
+    },
+    {
+     "n": 63,
+     "asm": "\tmovk\tx12, #0x7f4a, lsl #16",
+     "sym": "vm_run+0x100",
+     "flags": 0,
+     "regs": {
+      "12": [
+       31765,
+       2135587861
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20148,
+     "il": [
+      "%77 = read x12",
+      "write x12, or:i64(and:i64(val:i64(%77), const:i64(0xffffffff0000ffff)), const:i64(0x7f4a0000))"
+     ],
+     "ssa": [],
+     "block": "b12"
+    },
+    {
+     "n": 64,
+     "asm": "\tmovk\tx12, #0x79b9, lsl #32",
+     "sym": "vm_run+0x104",
+     "flags": 0,
+     "regs": {
+      "12": [
+       2135587861,
+       133837611498517
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20152,
+     "il": [
+      "%78 = read x12",
+      "write x12, or:i64(and:i64(val:i64(%78), const:i64(0xffff0000ffffffff)), const:i64(0x79b900000000))"
+     ],
+     "ssa": [],
+     "block": "b12"
+    },
+    {
+     "n": 65,
+     "asm": "\tmovk\tx12, #0x9e37, lsl #48",
+     "sym": "vm_run+0x108",
+     "flags": 0,
+     "regs": {
+      "12": [
+       133837611498517,
+       11400714819323198485
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20156,
+     "il": [
+      "%79 = read x12",
+      "write x12, or:i64(and:i64(val:i64(%79), const:i64(0xffffffffffff)), const:i64(0x9e37000000000000))"
+     ],
+     "ssa": [],
+     "block": "b12"
+    },
+    {
+     "n": 66,
+     "asm": "\tmul\tx12, x11, x12",
+     "sym": "vm_run+0x10c",
+     "flags": 0,
+     "regs": {
+      "12": [
+       11400714819323198485,
+       4354685564936845354
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20160,
+     "il": [
+      "%80 = read x11",
+      "%81 = read x12",
+      "write x12, mul:i64(val:i64(%80), val:i64(%81))"
+     ],
+     "ssa": [],
+     "block": "b12"
+    },
+    {
+     "n": 67,
+     "asm": "\tadd\tw11, w10, #0x1",
+     "sym": "vm_run+0x110",
+     "flags": 0,
+     "regs": {
+      "11": [
+       2,
+       10
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20164,
+     "il": [
+      "%82 = read w10",
+      "write w11, add:i32(val:i32(%82), const:i32(0x1))"
+     ],
+     "ssa": [],
+     "block": "b12"
+    },
+    {
+     "n": 68,
+     "asm": "\tcmp\tw11, w1",
+     "sym": "vm_run+0x114",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20168,
+     "il": [
+      "%83 = read w11",
+      "%84 = read w1",
+      "write nzcv, flagdef:sub.32(val:i32(%83), shl:i32(val:i32(%84), const:i32(0x0)))"
+     ],
+     "ssa": [],
+     "block": "b12"
+    },
+    {
+     "n": 69,
+     "asm": "\teor\tx0, x12, x0",
+     "sym": "vm_run+0x118",
+     "flags": 0,
+     "regs": {
+      "0": [
+       8,
+       4354685564936845346
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20172,
+     "il": [
+      "%85 = read x12",
+      "%86 = read x0",
+      "write x0, xor:i64(val:i64(%85), shl:i64(val:i64(%86), const:i64(0x0)))"
+     ],
+     "ssa": [],
+     "block": "b12"
+    },
+    {
+     "n": 70,
+     "asm": "\tb.lo\t#-0xd0",
+     "sym": "vm_run+0x11c",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20176,
+     "il": [
+      "%87 = read nzcv",
+      "br b4"
+     ],
+     "ssa": [
+      "br b4"
+     ],
+     "block": "b12",
+     "taken_to": 19968,
+     "flow": "branch"
+    },
+    {
+     "n": 71,
+     "asm": "\tldrb\tw11, [x8, w11, uxtw]",
+     "sym": "vm_run+0x4c",
+     "flags": 0,
+     "regs": {
+      "11": [
+       10,
+       4
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010067076,
+       "size": 1,
+       "value": 4,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 19968,
+     "il": [
+      "%18 = read x11",
+      "%19 = read x8",
+      "%20 = load:i8 add:i64(val:i64(%19), shl:i64(zext:i64(trunc:i32(val:i64(%18))), const:i64(0x0)))",
+      "write w11, zext:i32(val:i8(%20))"
+     ],
+     "ssa": [
+      "%88 = phi:i64(zext:i64(val:i8(%14)), val:i64(%59), add:i64(val:i64(%68), val:i64(%88)), xor:i64(mul:i64(zext:i64(val:i8(%76)), const:i64(0x9e3779b97f4a7c15)), val:i64(%88))) !from(ssa-construct) !note(\"reg:x0\")",
+      "%102 = phi:i32(val:i32(%100), add:i32(val:i32(%102), const:i32(0x4)), add:i32(val:i32(%102), const:i32(0x2)), add:i32(val:i32(%102), const:i32(0x2))) !from(ssa-optimize)",
+      "%103 = phi:i32(add:i32(val:i32(%100), const:i32(0x1)), add:i32(val:i32(%102), const:i32(0x5)), add:i32(val:i32(%102), const:i32(0x3)), add:i32(val:i32(%102), const:i32(0x3))) !from(ssa-optimize)",
+      "%20 = load:i8 add:i64(entry:i64(x0), zext:i64(val:i32(%103)))"
+     ],
+     "block": "b4"
+    },
+    {
+     "n": 72,
+     "asm": "\tmov\tw12, #0x2",
+     "sym": "vm_run+0x50",
+     "flags": 0,
+     "regs": {
+      "12": [
+       4354685564936845354,
+       2
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19972,
+     "il": [
+      "write w12, const:i32(0x2)"
+     ],
+     "ssa": [],
+     "block": "b4"
+    },
+    {
+     "n": 73,
+     "asm": "\tcmp\tw11, #0xc",
+     "sym": "vm_run+0x54",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19976,
+     "il": [
+      "%21 = read w11",
+      "write nzcv, flagdef:sub.32(val:i32(%21), const:i32(0xc))"
+     ],
+     "ssa": [],
+     "block": "b4"
+    },
+    {
+     "n": 74,
+     "asm": "\tb.hi\t#-0x44",
+     "sym": "vm_run+0x58",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19980,
+     "il": [
+      "%22 = read nzcv",
+      "br b5"
+     ],
+     "ssa": [
+      "br b5"
+     ],
+     "block": "b4",
+     "taken_to": 19984,
+     "flow": "branch"
+    },
+    {
+     "n": 75,
+     "asm": "\tldr\tx13, [x9, w11, uxtw #3]",
+     "sym": "vm_run+0x5c",
+     "flags": 0,
+     "regs": {
+      "13": [
+       526010085036,
+       526010084892
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010101832,
+       "size": 8,
+       "value": 526010084892,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 19984,
+     "il": [
+      "%23 = read x11",
+      "%24 = read x9",
+      "%25 = load:i64 add:i64(val:i64(%24), shl:i64(zext:i64(trunc:i32(val:i64(%23))), const:i64(0x3)))",
+      "write x13, val:i64(%25)"
+     ],
+     "ssa": [
+      "%25 = load:i64 add:i64(shl:i64(zext:i64(val:i8(%20)), const:i64(0x3)), const:i64(0x9028))"
+     ],
+     "block": "b5"
+    },
+    {
+     "n": 76,
+     "asm": "\tadd\tw10, w10, w12",
+     "sym": "vm_run+0x60",
+     "flags": 0,
+     "regs": {
+      "10": [
+       9,
+       11
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19988,
+     "il": [
+      "%26 = read w10",
+      "%27 = read w12",
+      "write w10, add:i32(val:i32(%26), shl:i32(val:i32(%27), const:i32(0x0)))"
+     ],
+     "ssa": [],
+     "block": "b5"
+    },
+    {
+     "n": 77,
+     "asm": "\tbr\tx13",
+     "sym": "vm_run+0x64",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19992,
+     "il": [
+      "%28 = read x13",
+      "brind val:i64(%28) -> [b6, b9, b11, b12]"
+     ],
+     "ssa": [
+      "brind val:i64(%25) -> [b6, b9, b11, b12]"
+     ],
+     "block": "b5",
+     "taken_to": 19996,
+     "flow": "branch"
+    },
+    {
+     "n": 78,
+     "asm": "\tldrb\tw12, [x8, w10, uxtw]",
+     "sym": "vm_run+0x68",
+     "flags": 0,
+     "regs": {
+      "12": [
+       2,
+       1
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010067077,
+       "size": 1,
+       "value": 1,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 19996,
+     "il": [
+      "%29 = read x10",
+      "%30 = read x8",
+      "%31 = load:i8 add:i64(val:i64(%30), shl:i64(zext:i64(trunc:i32(val:i64(%29))), const:i64(0x0)))",
+      "write w12, zext:i32(val:i8(%31))"
+     ],
+     "ssa": [
+      "%31 = load:i8 add:i64(entry:i64(x0), zext:i64(add:i32(val:i32(%102), const:i32(0x2))))"
+     ],
+     "block": "b6"
+    },
+    {
+     "n": 79,
+     "asm": "\tadd\tw11, w10, #0x1",
+     "sym": "vm_run+0x6c",
+     "flags": 0,
+     "regs": {
+      "11": [
+       4,
+       12
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20000,
+     "il": [
+      "%32 = read w10",
+      "write w11, add:i32(val:i32(%32), const:i32(0x1))"
+     ],
+     "ssa": [],
+     "block": "b6"
+    },
+    {
+     "n": 80,
+     "asm": "\tcmp\tw11, w1",
+     "sym": "vm_run+0x70",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20004,
+     "il": [
+      "%33 = read w11",
+      "%34 = read w1",
+      "write nzcv, flagdef:sub.32(val:i32(%33), shl:i32(val:i32(%34), const:i32(0x0)))"
+     ],
+     "ssa": [],
+     "block": "b6"
+    },
+    {
+     "n": 81,
+     "asm": "\tand\tx12, x12, #0x7",
+     "sym": "vm_run+0x74",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20008,
+     "il": [
+      "%35 = read x12",
+      "write x12, and:i64(val:i64(%35), const:i64(0x7))"
+     ],
+     "ssa": [],
+     "block": "b6"
+    },
+    {
+     "n": 82,
+     "asm": "\tstr\tx0, [x2, x12, lsl #3]",
+     "sym": "vm_run+0x78",
+     "flags": 0,
+     "regs": {},
+     "mem": [
+      {
+       "op": "w",
+       "addr": 548948889560,
+       "size": 8,
+       "value": 4354685564936845346,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 20012,
+     "il": [
+      "%36 = read x12",
+      "%37 = read x2",
+      "%38 = read x0",
+      "store:i64 add:i64(val:i64(%37), shl:i64(zext:i64(trunc:i64(val:i64(%36))), const:i64(0x3))), val:i64(%38)"
+     ],
+     "ssa": [
+      "store:i64 add:i64(entry:i64(x2), shl:i64(and:i64(zext:i64(val:i8(%31)), const:i64(0x7)), const:i64(0x3))), val:i64(%88)"
+     ],
+     "block": "b6"
+    },
+    {
+     "n": 83,
+     "asm": "\tb.hs\t#0x1c",
+     "sym": "vm_run+0x7c",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20016,
+     "il": [
+      "%39 = read nzcv",
+      "br b7"
+     ],
+     "ssa": [
+      "br b7"
+     ],
+     "block": "b6",
+     "taken_to": 20020,
+     "flow": "branch"
+    },
+    {
+     "n": 84,
+     "asm": "\tldrb\tw11, [x8, w11, uxtw]",
+     "sym": "vm_run+0x80",
+     "flags": 0,
+     "regs": {
+      "11": [
+       12,
+       5
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010067078,
+       "size": 1,
+       "value": 5,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 20020,
+     "il": [
+      "%40 = read x11",
+      "%41 = read x8",
+      "%42 = load:i8 add:i64(val:i64(%41), shl:i64(zext:i64(trunc:i32(val:i64(%40))), const:i64(0x0)))",
+      "write w11, zext:i32(val:i8(%42))"
+     ],
+     "ssa": [
+      "%42 = load:i8 add:i64(entry:i64(x0), zext:i64(add:i32(val:i32(%102), const:i32(0x3))))"
+     ],
+     "block": "b7"
+    },
+    {
+     "n": 85,
+     "asm": "\tcmp\tw11, #0xc",
+     "sym": "vm_run+0x84",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20024,
+     "il": [
+      "%43 = read w11",
+      "write nzcv, flagdef:sub.32(val:i32(%43), const:i32(0xc))"
+     ],
+     "ssa": [],
+     "block": "b7"
+    },
+    {
+     "n": 86,
+     "asm": "\tb.hi\t#-0x74",
+     "sym": "vm_run+0x88",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20028,
+     "il": [
+      "%44 = read nzcv",
+      "br b8"
+     ],
+     "ssa": [
+      "br b8"
+     ],
+     "block": "b7",
+     "taken_to": 20032,
+     "flow": "branch"
+    },
+    {
+     "n": 87,
+     "asm": "\tldr\tx12, [x9, w11, uxtw #3]",
+     "sym": "vm_run+0x8c",
+     "flags": 0,
+     "regs": {
+      "12": [
+       1,
+       526010084944
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010101840,
+       "size": 8,
+       "value": 526010084944,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 20032,
+     "il": [
+      "%45 = read x11",
+      "%46 = read x9",
+      "%47 = load:i64 add:i64(val:i64(%46), shl:i64(zext:i64(trunc:i32(val:i64(%45))), const:i64(0x3)))",
+      "write x12, val:i64(%47)"
+     ],
+     "ssa": [
+      "%47 = load:i64 add:i64(shl:i64(zext:i64(val:i8(%42)), const:i64(0x3)), const:i64(0x9028))"
+     ],
+     "block": "b8"
+    },
+    {
+     "n": 88,
+     "asm": "\tadd\tw10, w10, #0x2",
+     "sym": "vm_run+0x90",
+     "flags": 0,
+     "regs": {
+      "10": [
+       11,
+       13
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20036,
+     "il": [
+      "%48 = read w10",
+      "write w10, add:i32(val:i32(%48), const:i32(0x2))"
+     ],
+     "ssa": [],
+     "block": "b8"
+    },
+    {
+     "n": 89,
+     "asm": "\tbr\tx12",
+     "sym": "vm_run+0x94",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20040,
+     "il": [
+      "%49 = read x12",
+      "brind val:i64(%49) -> [b3, b10]"
+     ],
+     "ssa": [
+      "brind val:i64(%47) -> [b3, b10]"
+     ],
+     "block": "b8",
+     "taken_to": 20048,
+     "flow": "branch"
+    },
+    {
+     "n": 90,
+     "asm": "\tldrb\tw12, [x8, w10, uxtw]",
+     "sym": "vm_run+0x9c",
+     "flags": 0,
+     "regs": {
+      "12": [
+       526010084944,
+       1
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010067079,
+       "size": 1,
+       "value": 1,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 20048,
+     "il": [
+      "%50 = read x10",
+      "%51 = read x8",
+      "%52 = load:i8 add:i64(val:i64(%51), shl:i64(zext:i64(trunc:i32(val:i64(%50))), const:i64(0x0)))",
+      "write w12, zext:i32(val:i8(%52))"
+     ],
+     "ssa": [
+      "%52 = load:i8 add:i64(entry:i64(x0), zext:i64(add:i32(val:i32(%102), const:i32(0x4))))"
+     ],
+     "block": "b10"
+    },
+    {
+     "n": 91,
+     "asm": "\tadd\tw11, w10, #0x1",
+     "sym": "vm_run+0xa0",
+     "flags": 0,
+     "regs": {
+      "11": [
+       5,
+       14
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20052,
+     "il": [
+      "%53 = read w10",
+      "write w11, add:i32(val:i32(%53), const:i32(0x1))"
+     ],
+     "ssa": [],
+     "block": "b10"
+    },
+    {
+     "n": 92,
+     "asm": "\tcmp\tw11, w1",
+     "sym": "vm_run+0xa4",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20056,
+     "il": [
+      "%54 = read w11",
+      "%55 = read w1",
+      "write nzcv, flagdef:sub.32(val:i32(%54), shl:i32(val:i32(%55), const:i32(0x0)))"
+     ],
+     "ssa": [],
+     "block": "b10"
+    },
+    {
+     "n": 93,
+     "asm": "\tand\tx12, x12, #0x7",
+     "sym": "vm_run+0xa8",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20060,
+     "il": [
+      "%56 = read x12",
+      "write x12, and:i64(val:i64(%56), const:i64(0x7))"
+     ],
+     "ssa": [],
+     "block": "b10"
+    },
+    {
+     "n": 94,
+     "asm": "\tldr\tx0, [x2, x12, lsl #3]",
+     "sym": "vm_run+0xac",
+     "flags": 0,
+     "regs": {},
+     "mem": [
+      {
+       "op": "r",
+       "addr": 548948889560,
+       "size": 8,
+       "value": 4354685564936845346,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 20064,
+     "il": [
+      "%57 = read x12",
+      "%58 = read x2",
+      "%59 = load:i64 add:i64(val:i64(%58), shl:i64(zext:i64(trunc:i64(val:i64(%57))), const:i64(0x3)))",
+      "write x0, val:i64(%59)"
+     ],
+     "ssa": [
+      "%59 = load:i64 add:i64(entry:i64(x2), shl:i64(and:i64(zext:i64(val:i8(%52)), const:i64(0x7)), const:i64(0x3)))"
+     ],
+     "block": "b10"
+    },
+    {
+     "n": 95,
+     "asm": "\tb.lo\t#-0x64",
+     "sym": "vm_run+0xb0",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20068,
+     "il": [
+      "%60 = read nzcv",
+      "br b4"
+     ],
+     "ssa": [
+      "br b4"
+     ],
+     "block": "b10",
+     "taken_to": 19968,
+     "flow": "branch"
+    },
+    {
+     "n": 96,
+     "asm": "\tldrb\tw11, [x8, w11, uxtw]",
+     "sym": "vm_run+0x4c",
+     "flags": 0,
+     "regs": {
+      "11": [
+       14,
+       0
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010067080,
+       "size": 1,
+       "value": 0,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 19968,
+     "il": [
+      "%18 = read x11",
+      "%19 = read x8",
+      "%20 = load:i8 add:i64(val:i64(%19), shl:i64(zext:i64(trunc:i32(val:i64(%18))), const:i64(0x0)))",
+      "write w11, zext:i32(val:i8(%20))"
+     ],
+     "ssa": [
+      "%88 = phi:i64(zext:i64(val:i8(%14)), val:i64(%59), add:i64(val:i64(%68), val:i64(%88)), xor:i64(mul:i64(zext:i64(val:i8(%76)), const:i64(0x9e3779b97f4a7c15)), val:i64(%88))) !from(ssa-construct) !note(\"reg:x0\")",
+      "%102 = phi:i32(val:i32(%100), add:i32(val:i32(%102), const:i32(0x4)), add:i32(val:i32(%102), const:i32(0x2)), add:i32(val:i32(%102), const:i32(0x2))) !from(ssa-optimize)",
+      "%103 = phi:i32(add:i32(val:i32(%100), const:i32(0x1)), add:i32(val:i32(%102), const:i32(0x5)), add:i32(val:i32(%102), const:i32(0x3)), add:i32(val:i32(%102), const:i32(0x3))) !from(ssa-optimize)",
+      "%20 = load:i8 add:i64(entry:i64(x0), zext:i64(val:i32(%103)))"
+     ],
+     "block": "b4"
+    },
+    {
+     "n": 97,
+     "asm": "\tmov\tw12, #0x2",
+     "sym": "vm_run+0x50",
+     "flags": 0,
+     "regs": {
+      "12": [
+       1,
+       2
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19972,
+     "il": [
+      "write w12, const:i32(0x2)"
+     ],
+     "ssa": [],
+     "block": "b4"
+    },
+    {
+     "n": 98,
+     "asm": "\tcmp\tw11, #0xc",
+     "sym": "vm_run+0x54",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19976,
+     "il": [
+      "%21 = read w11",
+      "write nzcv, flagdef:sub.32(val:i32(%21), const:i32(0xc))"
+     ],
+     "ssa": [],
+     "block": "b4"
+    },
+    {
+     "n": 99,
+     "asm": "\tb.hi\t#-0x44",
+     "sym": "vm_run+0x58",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19980,
+     "il": [
+      "%22 = read nzcv",
+      "br b5"
+     ],
+     "ssa": [
+      "br b5"
+     ],
+     "block": "b4",
+     "taken_to": 19984,
+     "flow": "branch"
+    },
+    {
+     "n": 100,
+     "asm": "\tldr\tx13, [x9, w11, uxtw #3]",
+     "sym": "vm_run+0x5c",
+     "flags": 0,
+     "regs": {
+      "13": [
+       526010084892,
+       526010084940
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010101800,
+       "size": 8,
+       "value": 526010084940,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 19984,
+     "il": [
+      "%23 = read x11",
+      "%24 = read x9",
+      "%25 = load:i64 add:i64(val:i64(%24), shl:i64(zext:i64(trunc:i32(val:i64(%23))), const:i64(0x3)))",
+      "write x13, val:i64(%25)"
+     ],
+     "ssa": [
+      "%25 = load:i64 add:i64(shl:i64(zext:i64(val:i8(%20)), const:i64(0x3)), const:i64(0x9028))"
+     ],
+     "block": "b5"
+    },
+    {
+     "n": 101,
+     "asm": "\tadd\tw10, w10, w12",
+     "sym": "vm_run+0x60",
+     "flags": 0,
+     "regs": {
+      "10": [
+       13,
+       15
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19988,
+     "il": [
+      "%26 = read w10",
+      "%27 = read w12",
+      "write w10, add:i32(val:i32(%26), shl:i32(val:i32(%27), const:i32(0x0)))"
+     ],
+     "ssa": [],
+     "block": "b5"
+    },
+    {
+     "n": 102,
+     "asm": "\tbr\tx13",
+     "sym": "vm_run+0x64",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19992,
+     "il": [
+      "%28 = read x13",
+      "brind val:i64(%28) -> [b6, b9, b11, b12]"
+     ],
+     "ssa": [
+      "brind val:i64(%25) -> [b6, b9, b11, b12]"
+     ],
+     "block": "b5",
+     "taken_to": 20044,
+     "flow": "branch"
+    },
+    {
+     "n": 103,
+     "asm": "\tret",
+     "sym": "vm_run+0x98",
+     "flags": 2,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": {
+      "x0": 4354685564936845346,
+      "text": null
+     },
+     "pc": 20044,
+     "il": [
+      "ret"
+     ],
+     "ssa": [
+      "ret val:i64(%88)"
+     ],
+     "block": "b9"
+    }
+   ],
+   "jni": [],
+   "jniret": [],
+   "returned": true,
+   "reason": "return",
+   "ret": 4354685564936845346,
+   "end_insns": 103,
+   "id": 1,
+   "enter": 1,
+   "exit": 104,
+   "skipped_rows": 1,
+   "mapped": [
+    {
+     "n": 1,
+     "asm": "\tcbnz\tw1, #0x8",
+     "sym": "orig(vm_run)+0x0",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19892,
+     "il": [
+      "%0 = read w1",
+      "br b1"
+     ],
+     "ssa": [
+      "br b1"
+     ],
+     "block": "b0",
+     "taken_to": 19896,
+     "flow": "branch"
+    },
+    {
+     "n": 3,
+     "asm": "\tldrb\tw11, [x0]",
+     "sym": "vm_run+0x4",
+     "flags": 0,
+     "regs": {
+      "11": [
+       0,
+       1
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010067066,
+       "size": 1,
+       "value": 1,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 19896,
+     "il": [
+      "%1 = read x0",
+      "%2 = load:i8 add:i64(val:i64(%1), const:i64(0x0))",
+      "write w11, zext:i32(val:i8(%2))"
+     ],
+     "ssa": [],
+     "block": "b1"
+    },
+    {
+     "n": 4,
+     "asm": "\tmov\tx8, x0",
+     "sym": "vm_run+0x8",
+     "flags": 0,
+     "regs": {
+      "8": [
+       12380595858994211074,
+       526010067066
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19900,
+     "il": [
+      "%3 = read x0",
+      "write x8, val:i64(%3)"
+     ],
+     "ssa": [],
+     "block": "b1"
+    },
+    {
+     "n": 5,
+     "asm": "\tcmp\tw11, #0xc",
+     "sym": "vm_run+0xc",
+     "flags": 0,
+     "regs": {
+      "32": [
+       0,
+       2147483648
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19904,
+     "il": [
+      "%4 = read w11",
+      "write nzcv, flagdef:sub.32(val:i32(%4), const:i32(0xc))"
+     ],
+     "ssa": [],
+     "block": "b1"
+    },
+    {
+     "n": 6,
+     "asm": "\tb.ls\t#0x14",
+     "sym": "vm_run+0x10",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19908,
+     "il": [
+      "%5 = read nzcv",
+      "br b2"
+     ],
+     "ssa": [
+      "br b2"
+     ],
+     "block": "b1",
+     "taken_to": 19928,
+     "flow": "branch"
+    },
+    {
+     "n": 7,
+     "asm": "\tnop",
+     "sym": "vm_run+0x24",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19928,
+     "il": [
+      "nop"
+     ],
+     "ssa": [
+      "nop"
+     ],
+     "block": "b2"
+    },
+    {
+     "n": 8,
+     "asm": "\tadr\tx9, #16972",
+     "sym": "vm_run+0x28",
+     "flags": 0,
+     "regs": {
+      "9": [
+       0,
+       526010101800
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19932,
+     "il": [
+      "write x9, const:i64(0x9028)"
+     ],
+     "ssa": [],
+     "block": "b2"
+    },
+    {
+     "n": 9,
+     "asm": "\tmov\tx0, xzr",
+     "sym": "vm_run+0x2c",
+     "flags": 0,
+     "regs": {
+      "0": [
+       526010067066,
+       0
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19936,
+     "il": [
+      "%6 = read xzr",
+      "write x0, val:i64(%6)"
+     ],
+     "ssa": [],
+     "block": "b2"
+    },
+    {
+     "n": 10,
+     "asm": "\tldr\tx12, [x9, w11, uxtw #3]",
+     "sym": "vm_run+0x30",
+     "flags": 0,
+     "regs": {
+      "12": [
+       0,
+       526010084848
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010101808,
+       "size": 8,
+       "value": 526010084848,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 19940,
+     "il": [
+      "%7 = read x11",
+      "%8 = read x9",
+      "%9 = load:i64 add:i64(val:i64(%8), shl:i64(zext:i64(trunc:i32(val:i64(%7))), const:i64(0x3)))",
+      "write x12, val:i64(%9)"
+     ],
+     "ssa": [],
+     "block": "b2"
+    },
+    {
+     "n": 11,
+     "asm": "\tmov\tw10, #0x1",
+     "sym": "vm_run+0x34",
+     "flags": 0,
+     "regs": {
+      "10": [
+       0,
+       1
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19944,
+     "il": [
+      "write w10, const:i32(0x1)"
+     ],
+     "ssa": [],
+     "block": "b2"
+    },
+    {
+     "n": 12,
+     "asm": "\tbr\tx12",
+     "sym": "vm_run+0x38",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19948,
+     "il": [
+      "%10 = read x12",
+      "br b3"
+     ],
+     "ssa": [
+      "br b3"
+     ],
+     "block": "b2",
+     "taken_to": 19952,
+     "flow": "branch"
+    },
+    {
+     "n": 13,
+     "asm": "\tadd\tw11, w10, #0x1",
+     "sym": "vm_run+0x3c",
+     "flags": 0,
+     "regs": {
+      "11": [
+       1,
+       2
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19952,
+     "il": [
+      "%11 = read w10",
+      "write w11, add:i32(val:i32(%11), const:i32(0x1))"
+     ],
+     "ssa": [
+      "%100 = phi:i32(const:i32(0x1), add:i32(val:i32(%102), const:i32(0x4))) !from(ssa-optimize)"
+     ],
+     "block": "b3"
+    },
+    {
+     "n": 14,
+     "asm": "\tldrb\tw0, [x8, w10, uxtw]",
+     "sym": "vm_run+0x40",
+     "flags": 0,
+     "regs": {
+      "0": [
+       0,
+       5
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010067067,
+       "size": 1,
+       "value": 5,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 19956,
+     "il": [
+      "%12 = read x10",
+      "%13 = read x8",
+      "%14 = load:i8 add:i64(val:i64(%13), shl:i64(zext:i64(trunc:i32(val:i64(%12))), const:i64(0x0)))",
+      "write w0, zext:i32(val:i8(%14))"
+     ],
+     "ssa": [
+      "%14 = load:i8 add:i64(entry:i64(x0), zext:i64(val:i32(%100)))"
+     ],
+     "block": "b3"
+    },
+    {
+     "n": 15,
+     "asm": "\tcmp\tw11, w1",
+     "sym": "vm_run+0x44",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19960,
+     "il": [
+      "%15 = read w11",
+      "%16 = read w1",
+      "write nzcv, flagdef:sub.32(val:i32(%15), shl:i32(val:i32(%16), const:i32(0x0)))"
+     ],
+     "ssa": [],
+     "block": "b3"
+    },
+    {
+     "n": 16,
+     "asm": "\tb.hs\t#0x50",
+     "sym": "vm_run+0x48",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19964,
+     "il": [
+      "%17 = read nzcv",
+      "br b4"
+     ],
+     "ssa": [
+      "br b4"
+     ],
+     "block": "b3",
+     "taken_to": 19968,
+     "flow": "branch"
+    },
+    {
+     "n": 17,
+     "asm": "\tldrb\tw11, [x8, w11, uxtw]",
+     "sym": "vm_run+0x4c",
+     "flags": 0,
+     "regs": {
+      "11": [
+       2,
+       4
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010067068,
+       "size": 1,
+       "value": 4,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 19968,
+     "il": [
+      "%18 = read x11",
+      "%19 = read x8",
+      "%20 = load:i8 add:i64(val:i64(%19), shl:i64(zext:i64(trunc:i32(val:i64(%18))), const:i64(0x0)))",
+      "write w11, zext:i32(val:i8(%20))"
+     ],
+     "ssa": [
+      "%88 = phi:i64(zext:i64(val:i8(%14)), val:i64(%59), add:i64(val:i64(%68), val:i64(%88)), xor:i64(mul:i64(zext:i64(val:i8(%76)), const:i64(0x9e3779b97f4a7c15)), val:i64(%88))) !from(ssa-construct) !note(\"reg:x0\")",
+      "%102 = phi:i32(val:i32(%100), add:i32(val:i32(%102), const:i32(0x4)), add:i32(val:i32(%102), const:i32(0x2)), add:i32(val:i32(%102), const:i32(0x2))) !from(ssa-optimize)",
+      "%103 = phi:i32(add:i32(val:i32(%100), const:i32(0x1)), add:i32(val:i32(%102), const:i32(0x5)), add:i32(val:i32(%102), const:i32(0x3)), add:i32(val:i32(%102), const:i32(0x3))) !from(ssa-optimize)",
+      "%20 = load:i8 add:i64(entry:i64(x0), zext:i64(val:i32(%103)))"
+     ],
+     "block": "b4"
+    },
+    {
+     "n": 18,
+     "asm": "\tmov\tw12, #0x2",
+     "sym": "vm_run+0x50",
+     "flags": 0,
+     "regs": {
+      "12": [
+       526010084848,
+       2
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19972,
+     "il": [
+      "write w12, const:i32(0x2)"
+     ],
+     "ssa": [],
+     "block": "b4"
+    },
+    {
+     "n": 19,
+     "asm": "\tcmp\tw11, #0xc",
+     "sym": "vm_run+0x54",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19976,
+     "il": [
+      "%21 = read w11",
+      "write nzcv, flagdef:sub.32(val:i32(%21), const:i32(0xc))"
+     ],
+     "ssa": [],
+     "block": "b4"
+    },
+    {
+     "n": 20,
+     "asm": "\tb.hi\t#-0x44",
+     "sym": "vm_run+0x58",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19980,
+     "il": [
+      "%22 = read nzcv",
+      "br b5"
+     ],
+     "ssa": [
+      "br b5"
+     ],
+     "block": "b4",
+     "taken_to": 19984,
+     "flow": "branch"
+    },
+    {
+     "n": 21,
+     "asm": "\tldr\tx13, [x9, w11, uxtw #3]",
+     "sym": "vm_run+0x5c",
+     "flags": 0,
+     "regs": {
+      "13": [
+       0,
+       526010084892
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010101832,
+       "size": 8,
+       "value": 526010084892,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 19984,
+     "il": [
+      "%23 = read x11",
+      "%24 = read x9",
+      "%25 = load:i64 add:i64(val:i64(%24), shl:i64(zext:i64(trunc:i32(val:i64(%23))), const:i64(0x3)))",
+      "write x13, val:i64(%25)"
+     ],
+     "ssa": [
+      "%25 = load:i64 add:i64(shl:i64(zext:i64(val:i8(%20)), const:i64(0x3)), const:i64(0x9028))"
+     ],
+     "block": "b5"
+    },
+    {
+     "n": 22,
+     "asm": "\tadd\tw10, w10, w12",
+     "sym": "vm_run+0x60",
+     "flags": 0,
+     "regs": {
+      "10": [
+       1,
+       3
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19988,
+     "il": [
+      "%26 = read w10",
+      "%27 = read w12",
+      "write w10, add:i32(val:i32(%26), shl:i32(val:i32(%27), const:i32(0x0)))"
+     ],
+     "ssa": [],
+     "block": "b5"
+    },
+    {
+     "n": 23,
+     "asm": "\tbr\tx13",
+     "sym": "vm_run+0x64",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19992,
+     "il": [
+      "%28 = read x13",
+      "brind val:i64(%28) -> [b6, b9, b11, b12]"
+     ],
+     "ssa": [
+      "brind val:i64(%25) -> [b6, b9, b11, b12]"
+     ],
+     "block": "b5",
+     "taken_to": 19996,
+     "flow": "branch"
+    },
+    {
+     "n": 24,
+     "asm": "\tldrb\tw12, [x8, w10, uxtw]",
+     "sym": "vm_run+0x68",
+     "flags": 0,
+     "regs": {
+      "12": [
+       2,
+       0
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010067069,
+       "size": 1,
+       "value": 0,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 19996,
+     "il": [
+      "%29 = read x10",
+      "%30 = read x8",
+      "%31 = load:i8 add:i64(val:i64(%30), shl:i64(zext:i64(trunc:i32(val:i64(%29))), const:i64(0x0)))",
+      "write w12, zext:i32(val:i8(%31))"
+     ],
+     "ssa": [
+      "%31 = load:i8 add:i64(entry:i64(x0), zext:i64(add:i32(val:i32(%102), const:i32(0x2))))"
+     ],
+     "block": "b6"
+    },
+    {
+     "n": 25,
+     "asm": "\tadd\tw11, w10, #0x1",
+     "sym": "vm_run+0x6c",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20000,
+     "il": [
+      "%32 = read w10",
+      "write w11, add:i32(val:i32(%32), const:i32(0x1))"
+     ],
+     "ssa": [],
+     "block": "b6"
+    },
+    {
+     "n": 26,
+     "asm": "\tcmp\tw11, w1",
+     "sym": "vm_run+0x70",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20004,
+     "il": [
+      "%33 = read w11",
+      "%34 = read w1",
+      "write nzcv, flagdef:sub.32(val:i32(%33), shl:i32(val:i32(%34), const:i32(0x0)))"
+     ],
+     "ssa": [],
+     "block": "b6"
+    },
+    {
+     "n": 27,
+     "asm": "\tand\tx12, x12, #0x7",
+     "sym": "vm_run+0x74",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20008,
+     "il": [
+      "%35 = read x12",
+      "write x12, and:i64(val:i64(%35), const:i64(0x7))"
+     ],
+     "ssa": [],
+     "block": "b6"
+    },
+    {
+     "n": 28,
+     "asm": "\tstr\tx0, [x2, x12, lsl #3]",
+     "sym": "vm_run+0x78",
+     "flags": 0,
+     "regs": {},
+     "mem": [
+      {
+       "op": "w",
+       "addr": 548948889552,
+       "size": 8,
+       "value": 5,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 20012,
+     "il": [
+      "%36 = read x12",
+      "%37 = read x2",
+      "%38 = read x0",
+      "store:i64 add:i64(val:i64(%37), shl:i64(zext:i64(trunc:i64(val:i64(%36))), const:i64(0x3))), val:i64(%38)"
+     ],
+     "ssa": [
+      "store:i64 add:i64(entry:i64(x2), shl:i64(and:i64(zext:i64(val:i8(%31)), const:i64(0x7)), const:i64(0x3))), val:i64(%88)"
+     ],
+     "block": "b6"
+    },
+    {
+     "n": 29,
+     "asm": "\tb.hs\t#0x1c",
+     "sym": "vm_run+0x7c",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20016,
+     "il": [
+      "%39 = read nzcv",
+      "br b7"
+     ],
+     "ssa": [
+      "br b7"
+     ],
+     "block": "b6",
+     "taken_to": 20020,
+     "flow": "branch"
+    },
+    {
+     "n": 30,
+     "asm": "\tldrb\tw11, [x8, w11, uxtw]",
+     "sym": "vm_run+0x80",
+     "flags": 0,
+     "regs": {
+      "11": [
+       4,
+       1
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010067070,
+       "size": 1,
+       "value": 1,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 20020,
+     "il": [
+      "%40 = read x11",
+      "%41 = read x8",
+      "%42 = load:i8 add:i64(val:i64(%41), shl:i64(zext:i64(trunc:i32(val:i64(%40))), const:i64(0x0)))",
+      "write w11, zext:i32(val:i8(%42))"
+     ],
+     "ssa": [
+      "%42 = load:i8 add:i64(entry:i64(x0), zext:i64(add:i32(val:i32(%102), const:i32(0x3))))"
+     ],
+     "block": "b7"
+    },
+    {
+     "n": 31,
+     "asm": "\tcmp\tw11, #0xc",
+     "sym": "vm_run+0x84",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20024,
+     "il": [
+      "%43 = read w11",
+      "write nzcv, flagdef:sub.32(val:i32(%43), const:i32(0xc))"
+     ],
+     "ssa": [],
+     "block": "b7"
+    },
+    {
+     "n": 32,
+     "asm": "\tb.hi\t#-0x74",
+     "sym": "vm_run+0x88",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20028,
+     "il": [
+      "%44 = read nzcv",
+      "br b8"
+     ],
+     "ssa": [
+      "br b8"
+     ],
+     "block": "b7",
+     "taken_to": 20032,
+     "flow": "branch"
+    },
+    {
+     "n": 33,
+     "asm": "\tldr\tx12, [x9, w11, uxtw #3]",
+     "sym": "vm_run+0x8c",
+     "flags": 0,
+     "regs": {
+      "12": [
+       0,
+       526010084848
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010101808,
+       "size": 8,
+       "value": 526010084848,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 20032,
+     "il": [
+      "%45 = read x11",
+      "%46 = read x9",
+      "%47 = load:i64 add:i64(val:i64(%46), shl:i64(zext:i64(trunc:i32(val:i64(%45))), const:i64(0x3)))",
+      "write x12, val:i64(%47)"
+     ],
+     "ssa": [
+      "%47 = load:i64 add:i64(shl:i64(zext:i64(val:i8(%42)), const:i64(0x3)), const:i64(0x9028))"
+     ],
+     "block": "b8"
+    },
+    {
+     "n": 34,
+     "asm": "\tadd\tw10, w10, #0x2",
+     "sym": "vm_run+0x90",
+     "flags": 0,
+     "regs": {
+      "10": [
+       3,
+       5
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20036,
+     "il": [
+      "%48 = read w10",
+      "write w10, add:i32(val:i32(%48), const:i32(0x2))"
+     ],
+     "ssa": [],
+     "block": "b8"
+    },
+    {
+     "n": 35,
+     "asm": "\tbr\tx12",
+     "sym": "vm_run+0x94",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20040,
+     "il": [
+      "%49 = read x12",
+      "brind val:i64(%49) -> [b3, b10]"
+     ],
+     "ssa": [
+      "brind val:i64(%47) -> [b3, b10]"
+     ],
+     "block": "b8",
+     "taken_to": 19952,
+     "flow": "branch"
+    },
+    {
+     "n": 36,
+     "asm": "\tadd\tw11, w10, #0x1",
+     "sym": "vm_run+0x3c",
+     "flags": 0,
+     "regs": {
+      "11": [
+       1,
+       6
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19952,
+     "il": [
+      "%11 = read w10",
+      "write w11, add:i32(val:i32(%11), const:i32(0x1))"
+     ],
+     "ssa": [
+      "%100 = phi:i32(const:i32(0x1), add:i32(val:i32(%102), const:i32(0x4))) !from(ssa-optimize)"
+     ],
+     "block": "b3"
+    },
+    {
+     "n": 37,
+     "asm": "\tldrb\tw0, [x8, w10, uxtw]",
+     "sym": "vm_run+0x40",
+     "flags": 0,
+     "regs": {
+      "0": [
+       5,
+       3
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010067071,
+       "size": 1,
+       "value": 3,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 19956,
+     "il": [
+      "%12 = read x10",
+      "%13 = read x8",
+      "%14 = load:i8 add:i64(val:i64(%13), shl:i64(zext:i64(trunc:i32(val:i64(%12))), const:i64(0x0)))",
+      "write w0, zext:i32(val:i8(%14))"
+     ],
+     "ssa": [
+      "%14 = load:i8 add:i64(entry:i64(x0), zext:i64(val:i32(%100)))"
+     ],
+     "block": "b3"
+    },
+    {
+     "n": 38,
+     "asm": "\tcmp\tw11, w1",
+     "sym": "vm_run+0x44",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19960,
+     "il": [
+      "%15 = read w11",
+      "%16 = read w1",
+      "write nzcv, flagdef:sub.32(val:i32(%15), shl:i32(val:i32(%16), const:i32(0x0)))"
+     ],
+     "ssa": [],
+     "block": "b3"
+    },
+    {
+     "n": 39,
+     "asm": "\tb.hs\t#0x50",
+     "sym": "vm_run+0x48",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19964,
+     "il": [
+      "%17 = read nzcv",
+      "br b4"
+     ],
+     "ssa": [
+      "br b4"
+     ],
+     "block": "b3",
+     "taken_to": 19968,
+     "flow": "branch"
+    },
+    {
+     "n": 40,
+     "asm": "\tldrb\tw11, [x8, w11, uxtw]",
+     "sym": "vm_run+0x4c",
+     "flags": 0,
+     "regs": {
+      "11": [
+       6,
+       2
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010067072,
+       "size": 1,
+       "value": 2,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 19968,
+     "il": [
+      "%18 = read x11",
+      "%19 = read x8",
+      "%20 = load:i8 add:i64(val:i64(%19), shl:i64(zext:i64(trunc:i32(val:i64(%18))), const:i64(0x0)))",
+      "write w11, zext:i32(val:i8(%20))"
+     ],
+     "ssa": [
+      "%88 = phi:i64(zext:i64(val:i8(%14)), val:i64(%59), add:i64(val:i64(%68), val:i64(%88)), xor:i64(mul:i64(zext:i64(val:i8(%76)), const:i64(0x9e3779b97f4a7c15)), val:i64(%88))) !from(ssa-construct) !note(\"reg:x0\")",
+      "%102 = phi:i32(val:i32(%100), add:i32(val:i32(%102), const:i32(0x4)), add:i32(val:i32(%102), const:i32(0x2)), add:i32(val:i32(%102), const:i32(0x2))) !from(ssa-optimize)",
+      "%103 = phi:i32(add:i32(val:i32(%100), const:i32(0x1)), add:i32(val:i32(%102), const:i32(0x5)), add:i32(val:i32(%102), const:i32(0x3)), add:i32(val:i32(%102), const:i32(0x3))) !from(ssa-optimize)",
+      "%20 = load:i8 add:i64(entry:i64(x0), zext:i64(val:i32(%103)))"
+     ],
+     "block": "b4"
+    },
+    {
+     "n": 41,
+     "asm": "\tmov\tw12, #0x2",
+     "sym": "vm_run+0x50",
+     "flags": 0,
+     "regs": {
+      "12": [
+       526010084848,
+       2
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19972,
+     "il": [
+      "write w12, const:i32(0x2)"
+     ],
+     "ssa": [],
+     "block": "b4"
+    },
+    {
+     "n": 42,
+     "asm": "\tcmp\tw11, #0xc",
+     "sym": "vm_run+0x54",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19976,
+     "il": [
+      "%21 = read w11",
+      "write nzcv, flagdef:sub.32(val:i32(%21), const:i32(0xc))"
+     ],
+     "ssa": [],
+     "block": "b4"
+    },
+    {
+     "n": 43,
+     "asm": "\tb.hi\t#-0x44",
+     "sym": "vm_run+0x58",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19980,
+     "il": [
+      "%22 = read nzcv",
+      "br b5"
+     ],
+     "ssa": [
+      "br b5"
+     ],
+     "block": "b4",
+     "taken_to": 19984,
+     "flow": "branch"
+    },
+    {
+     "n": 44,
+     "asm": "\tldr\tx13, [x9, w11, uxtw #3]",
+     "sym": "vm_run+0x5c",
+     "flags": 0,
+     "regs": {
+      "13": [
+       526010084892,
+       526010085004
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010101816,
+       "size": 8,
+       "value": 526010085004,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 19984,
+     "il": [
+      "%23 = read x11",
+      "%24 = read x9",
+      "%25 = load:i64 add:i64(val:i64(%24), shl:i64(zext:i64(trunc:i32(val:i64(%23))), const:i64(0x3)))",
+      "write x13, val:i64(%25)"
+     ],
+     "ssa": [
+      "%25 = load:i64 add:i64(shl:i64(zext:i64(val:i8(%20)), const:i64(0x3)), const:i64(0x9028))"
+     ],
+     "block": "b5"
+    },
+    {
+     "n": 45,
+     "asm": "\tadd\tw10, w10, w12",
+     "sym": "vm_run+0x60",
+     "flags": 0,
+     "regs": {
+      "10": [
+       5,
+       7
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19988,
+     "il": [
+      "%26 = read w10",
+      "%27 = read w12",
+      "write w10, add:i32(val:i32(%26), shl:i32(val:i32(%27), const:i32(0x0)))"
+     ],
+     "ssa": [],
+     "block": "b5"
+    },
+    {
+     "n": 46,
+     "asm": "\tbr\tx13",
+     "sym": "vm_run+0x64",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19992,
+     "il": [
+      "%28 = read x13",
+      "brind val:i64(%28) -> [b6, b9, b11, b12]"
+     ],
+     "ssa": [
+      "brind val:i64(%25) -> [b6, b9, b11, b12]"
+     ],
+     "block": "b5",
+     "taken_to": 20108,
+     "flow": "branch"
+    },
+    {
+     "n": 47,
+     "asm": "\tldrb\tw11, [x8, w10, uxtw]",
+     "sym": "vm_run+0xd8",
+     "flags": 0,
+     "regs": {
+      "11": [
+       2,
+       0
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010067073,
+       "size": 1,
+       "value": 0,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 20108,
+     "il": [
+      "%61 = read x10",
+      "%62 = read x8",
+      "%63 = load:i8 add:i64(val:i64(%62), shl:i64(zext:i64(trunc:i32(val:i64(%61))), const:i64(0x0)))",
+      "write w11, zext:i32(val:i8(%63))"
+     ],
+     "ssa": [
+      "%63 = load:i8 add:i64(entry:i64(x0), zext:i64(add:i32(val:i32(%102), const:i32(0x2))))"
+     ],
+     "block": "b11"
+    },
+    {
+     "n": 48,
+     "asm": "\tand\tx12, x11, #0x7",
+     "sym": "vm_run+0xdc",
+     "flags": 0,
+     "regs": {
+      "12": [
+       2,
+       0
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20112,
+     "il": [
+      "%64 = read x11",
+      "write x12, and:i64(val:i64(%64), const:i64(0x7))"
+     ],
+     "ssa": [],
+     "block": "b11"
+    },
+    {
+     "n": 49,
+     "asm": "\tadd\tw11, w10, #0x1",
+     "sym": "vm_run+0xe0",
+     "flags": 0,
+     "regs": {
+      "11": [
+       0,
+       8
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20116,
+     "il": [
+      "%65 = read w10",
+      "write w11, add:i32(val:i32(%65), const:i32(0x1))"
+     ],
+     "ssa": [],
+     "block": "b11"
+    },
+    {
+     "n": 50,
+     "asm": "\tldr\tx12, [x2, x12, lsl #3]",
+     "sym": "vm_run+0xe4",
+     "flags": 0,
+     "regs": {
+      "12": [
+       0,
+       5
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 548948889552,
+       "size": 8,
+       "value": 5,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 20120,
+     "il": [
+      "%66 = read x12",
+      "%67 = read x2",
+      "%68 = load:i64 add:i64(val:i64(%67), shl:i64(zext:i64(trunc:i64(val:i64(%66))), const:i64(0x3)))",
+      "write x12, val:i64(%68)"
+     ],
+     "ssa": [
+      "%68 = load:i64 add:i64(entry:i64(x2), shl:i64(and:i64(zext:i64(val:i8(%63)), const:i64(0x7)), const:i64(0x3)))"
+     ],
+     "block": "b11"
+    },
+    {
+     "n": 51,
+     "asm": "\tcmp\tw11, w1",
+     "sym": "vm_run+0xe8",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20124,
+     "il": [
+      "%69 = read w11",
+      "%70 = read w1",
+      "write nzcv, flagdef:sub.32(val:i32(%69), shl:i32(val:i32(%70), const:i32(0x0)))"
+     ],
+     "ssa": [],
+     "block": "b11"
+    },
+    {
+     "n": 52,
+     "asm": "\tadd\tx0, x12, x0",
+     "sym": "vm_run+0xec",
+     "flags": 0,
+     "regs": {
+      "0": [
+       3,
+       8
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20128,
+     "il": [
+      "%71 = read x12",
+      "%72 = read x0",
+      "write x0, add:i64(val:i64(%71), shl:i64(val:i64(%72), const:i64(0x0)))"
+     ],
+     "ssa": [],
+     "block": "b11"
+    },
+    {
+     "n": 53,
+     "asm": "\tb.lo\t#-0xa4",
+     "sym": "vm_run+0xf0",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20132,
+     "il": [
+      "%73 = read nzcv",
+      "br b4"
+     ],
+     "ssa": [
+      "br b4"
+     ],
+     "block": "b11",
+     "taken_to": 19968,
+     "flow": "branch"
+    },
+    {
+     "n": 54,
+     "asm": "\tldrb\tw11, [x8, w11, uxtw]",
+     "sym": "vm_run+0x4c",
+     "flags": 0,
+     "regs": {
+      "11": [
+       8,
+       3
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010067074,
+       "size": 1,
+       "value": 3,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 19968,
+     "il": [
+      "%18 = read x11",
+      "%19 = read x8",
+      "%20 = load:i8 add:i64(val:i64(%19), shl:i64(zext:i64(trunc:i32(val:i64(%18))), const:i64(0x0)))",
+      "write w11, zext:i32(val:i8(%20))"
+     ],
+     "ssa": [
+      "%88 = phi:i64(zext:i64(val:i8(%14)), val:i64(%59), add:i64(val:i64(%68), val:i64(%88)), xor:i64(mul:i64(zext:i64(val:i8(%76)), const:i64(0x9e3779b97f4a7c15)), val:i64(%88))) !from(ssa-construct) !note(\"reg:x0\")",
+      "%102 = phi:i32(val:i32(%100), add:i32(val:i32(%102), const:i32(0x4)), add:i32(val:i32(%102), const:i32(0x2)), add:i32(val:i32(%102), const:i32(0x2))) !from(ssa-optimize)",
+      "%103 = phi:i32(add:i32(val:i32(%100), const:i32(0x1)), add:i32(val:i32(%102), const:i32(0x5)), add:i32(val:i32(%102), const:i32(0x3)), add:i32(val:i32(%102), const:i32(0x3))) !from(ssa-optimize)",
+      "%20 = load:i8 add:i64(entry:i64(x0), zext:i64(val:i32(%103)))"
+     ],
+     "block": "b4"
+    },
+    {
+     "n": 55,
+     "asm": "\tmov\tw12, #0x2",
+     "sym": "vm_run+0x50",
+     "flags": 0,
+     "regs": {
+      "12": [
+       5,
+       2
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19972,
+     "il": [
+      "write w12, const:i32(0x2)"
+     ],
+     "ssa": [],
+     "block": "b4"
+    },
+    {
+     "n": 56,
+     "asm": "\tcmp\tw11, #0xc",
+     "sym": "vm_run+0x54",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19976,
+     "il": [
+      "%21 = read w11",
+      "write nzcv, flagdef:sub.32(val:i32(%21), const:i32(0xc))"
+     ],
+     "ssa": [],
+     "block": "b4"
+    },
+    {
+     "n": 57,
+     "asm": "\tb.hi\t#-0x44",
+     "sym": "vm_run+0x58",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19980,
+     "il": [
+      "%22 = read nzcv",
+      "br b5"
+     ],
+     "ssa": [
+      "br b5"
+     ],
+     "block": "b4",
+     "taken_to": 19984,
+     "flow": "branch"
+    },
+    {
+     "n": 58,
+     "asm": "\tldr\tx13, [x9, w11, uxtw #3]",
+     "sym": "vm_run+0x5c",
+     "flags": 0,
+     "regs": {
+      "13": [
+       526010085004,
+       526010085036
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010101824,
+       "size": 8,
+       "value": 526010085036,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 19984,
+     "il": [
+      "%23 = read x11",
+      "%24 = read x9",
+      "%25 = load:i64 add:i64(val:i64(%24), shl:i64(zext:i64(trunc:i32(val:i64(%23))), const:i64(0x3)))",
+      "write x13, val:i64(%25)"
+     ],
+     "ssa": [
+      "%25 = load:i64 add:i64(shl:i64(zext:i64(val:i8(%20)), const:i64(0x3)), const:i64(0x9028))"
+     ],
+     "block": "b5"
+    },
+    {
+     "n": 59,
+     "asm": "\tadd\tw10, w10, w12",
+     "sym": "vm_run+0x60",
+     "flags": 0,
+     "regs": {
+      "10": [
+       7,
+       9
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19988,
+     "il": [
+      "%26 = read w10",
+      "%27 = read w12",
+      "write w10, add:i32(val:i32(%26), shl:i32(val:i32(%27), const:i32(0x0)))"
+     ],
+     "ssa": [],
+     "block": "b5"
+    },
+    {
+     "n": 60,
+     "asm": "\tbr\tx13",
+     "sym": "vm_run+0x64",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19992,
+     "il": [
+      "%28 = read x13",
+      "brind val:i64(%28) -> [b6, b9, b11, b12]"
+     ],
+     "ssa": [
+      "brind val:i64(%25) -> [b6, b9, b11, b12]"
+     ],
+     "block": "b5",
+     "taken_to": 20140,
+     "flow": "branch"
+    },
+    {
+     "n": 61,
+     "asm": "\tmov\tx12, #0x7c15",
+     "sym": "vm_run+0xf8",
+     "flags": 0,
+     "regs": {
+      "12": [
+       2,
+       31765
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20140,
+     "il": [
+      "write x12, const:i64(0x7c15)"
+     ],
+     "ssa": [],
+     "block": "b12"
+    },
+    {
+     "n": 62,
+     "asm": "\tldrb\tw11, [x8, w10, uxtw]",
+     "sym": "vm_run+0xfc",
+     "flags": 0,
+     "regs": {
+      "11": [
+       3,
+       2
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010067075,
+       "size": 1,
+       "value": 2,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 20144,
+     "il": [
+      "%74 = read x10",
+      "%75 = read x8",
+      "%76 = load:i8 add:i64(val:i64(%75), shl:i64(zext:i64(trunc:i32(val:i64(%74))), const:i64(0x0)))",
+      "write w11, zext:i32(val:i8(%76))"
+     ],
+     "ssa": [
+      "%76 = load:i8 add:i64(entry:i64(x0), zext:i64(add:i32(val:i32(%102), const:i32(0x2))))"
+     ],
+     "block": "b12"
+    },
+    {
+     "n": 63,
+     "asm": "\tmovk\tx12, #0x7f4a, lsl #16",
+     "sym": "vm_run+0x100",
+     "flags": 0,
+     "regs": {
+      "12": [
+       31765,
+       2135587861
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20148,
+     "il": [
+      "%77 = read x12",
+      "write x12, or:i64(and:i64(val:i64(%77), const:i64(0xffffffff0000ffff)), const:i64(0x7f4a0000))"
+     ],
+     "ssa": [],
+     "block": "b12"
+    },
+    {
+     "n": 64,
+     "asm": "\tmovk\tx12, #0x79b9, lsl #32",
+     "sym": "vm_run+0x104",
+     "flags": 0,
+     "regs": {
+      "12": [
+       2135587861,
+       133837611498517
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20152,
+     "il": [
+      "%78 = read x12",
+      "write x12, or:i64(and:i64(val:i64(%78), const:i64(0xffff0000ffffffff)), const:i64(0x79b900000000))"
+     ],
+     "ssa": [],
+     "block": "b12"
+    },
+    {
+     "n": 65,
+     "asm": "\tmovk\tx12, #0x9e37, lsl #48",
+     "sym": "vm_run+0x108",
+     "flags": 0,
+     "regs": {
+      "12": [
+       133837611498517,
+       11400714819323198485
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20156,
+     "il": [
+      "%79 = read x12",
+      "write x12, or:i64(and:i64(val:i64(%79), const:i64(0xffffffffffff)), const:i64(0x9e37000000000000))"
+     ],
+     "ssa": [],
+     "block": "b12"
+    },
+    {
+     "n": 66,
+     "asm": "\tmul\tx12, x11, x12",
+     "sym": "vm_run+0x10c",
+     "flags": 0,
+     "regs": {
+      "12": [
+       11400714819323198485,
+       4354685564936845354
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20160,
+     "il": [
+      "%80 = read x11",
+      "%81 = read x12",
+      "write x12, mul:i64(val:i64(%80), val:i64(%81))"
+     ],
+     "ssa": [],
+     "block": "b12"
+    },
+    {
+     "n": 67,
+     "asm": "\tadd\tw11, w10, #0x1",
+     "sym": "vm_run+0x110",
+     "flags": 0,
+     "regs": {
+      "11": [
+       2,
+       10
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20164,
+     "il": [
+      "%82 = read w10",
+      "write w11, add:i32(val:i32(%82), const:i32(0x1))"
+     ],
+     "ssa": [],
+     "block": "b12"
+    },
+    {
+     "n": 68,
+     "asm": "\tcmp\tw11, w1",
+     "sym": "vm_run+0x114",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20168,
+     "il": [
+      "%83 = read w11",
+      "%84 = read w1",
+      "write nzcv, flagdef:sub.32(val:i32(%83), shl:i32(val:i32(%84), const:i32(0x0)))"
+     ],
+     "ssa": [],
+     "block": "b12"
+    },
+    {
+     "n": 69,
+     "asm": "\teor\tx0, x12, x0",
+     "sym": "vm_run+0x118",
+     "flags": 0,
+     "regs": {
+      "0": [
+       8,
+       4354685564936845346
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20172,
+     "il": [
+      "%85 = read x12",
+      "%86 = read x0",
+      "write x0, xor:i64(val:i64(%85), shl:i64(val:i64(%86), const:i64(0x0)))"
+     ],
+     "ssa": [],
+     "block": "b12"
+    },
+    {
+     "n": 70,
+     "asm": "\tb.lo\t#-0xd0",
+     "sym": "vm_run+0x11c",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20176,
+     "il": [
+      "%87 = read nzcv",
+      "br b4"
+     ],
+     "ssa": [
+      "br b4"
+     ],
+     "block": "b12",
+     "taken_to": 19968,
+     "flow": "branch"
+    },
+    {
+     "n": 71,
+     "asm": "\tldrb\tw11, [x8, w11, uxtw]",
+     "sym": "vm_run+0x4c",
+     "flags": 0,
+     "regs": {
+      "11": [
+       10,
+       4
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010067076,
+       "size": 1,
+       "value": 4,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 19968,
+     "il": [
+      "%18 = read x11",
+      "%19 = read x8",
+      "%20 = load:i8 add:i64(val:i64(%19), shl:i64(zext:i64(trunc:i32(val:i64(%18))), const:i64(0x0)))",
+      "write w11, zext:i32(val:i8(%20))"
+     ],
+     "ssa": [
+      "%88 = phi:i64(zext:i64(val:i8(%14)), val:i64(%59), add:i64(val:i64(%68), val:i64(%88)), xor:i64(mul:i64(zext:i64(val:i8(%76)), const:i64(0x9e3779b97f4a7c15)), val:i64(%88))) !from(ssa-construct) !note(\"reg:x0\")",
+      "%102 = phi:i32(val:i32(%100), add:i32(val:i32(%102), const:i32(0x4)), add:i32(val:i32(%102), const:i32(0x2)), add:i32(val:i32(%102), const:i32(0x2))) !from(ssa-optimize)",
+      "%103 = phi:i32(add:i32(val:i32(%100), const:i32(0x1)), add:i32(val:i32(%102), const:i32(0x5)), add:i32(val:i32(%102), const:i32(0x3)), add:i32(val:i32(%102), const:i32(0x3))) !from(ssa-optimize)",
+      "%20 = load:i8 add:i64(entry:i64(x0), zext:i64(val:i32(%103)))"
+     ],
+     "block": "b4"
+    },
+    {
+     "n": 72,
+     "asm": "\tmov\tw12, #0x2",
+     "sym": "vm_run+0x50",
+     "flags": 0,
+     "regs": {
+      "12": [
+       4354685564936845354,
+       2
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19972,
+     "il": [
+      "write w12, const:i32(0x2)"
+     ],
+     "ssa": [],
+     "block": "b4"
+    },
+    {
+     "n": 73,
+     "asm": "\tcmp\tw11, #0xc",
+     "sym": "vm_run+0x54",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19976,
+     "il": [
+      "%21 = read w11",
+      "write nzcv, flagdef:sub.32(val:i32(%21), const:i32(0xc))"
+     ],
+     "ssa": [],
+     "block": "b4"
+    },
+    {
+     "n": 74,
+     "asm": "\tb.hi\t#-0x44",
+     "sym": "vm_run+0x58",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19980,
+     "il": [
+      "%22 = read nzcv",
+      "br b5"
+     ],
+     "ssa": [
+      "br b5"
+     ],
+     "block": "b4",
+     "taken_to": 19984,
+     "flow": "branch"
+    },
+    {
+     "n": 75,
+     "asm": "\tldr\tx13, [x9, w11, uxtw #3]",
+     "sym": "vm_run+0x5c",
+     "flags": 0,
+     "regs": {
+      "13": [
+       526010085036,
+       526010084892
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010101832,
+       "size": 8,
+       "value": 526010084892,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 19984,
+     "il": [
+      "%23 = read x11",
+      "%24 = read x9",
+      "%25 = load:i64 add:i64(val:i64(%24), shl:i64(zext:i64(trunc:i32(val:i64(%23))), const:i64(0x3)))",
+      "write x13, val:i64(%25)"
+     ],
+     "ssa": [
+      "%25 = load:i64 add:i64(shl:i64(zext:i64(val:i8(%20)), const:i64(0x3)), const:i64(0x9028))"
+     ],
+     "block": "b5"
+    },
+    {
+     "n": 76,
+     "asm": "\tadd\tw10, w10, w12",
+     "sym": "vm_run+0x60",
+     "flags": 0,
+     "regs": {
+      "10": [
+       9,
+       11
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19988,
+     "il": [
+      "%26 = read w10",
+      "%27 = read w12",
+      "write w10, add:i32(val:i32(%26), shl:i32(val:i32(%27), const:i32(0x0)))"
+     ],
+     "ssa": [],
+     "block": "b5"
+    },
+    {
+     "n": 77,
+     "asm": "\tbr\tx13",
+     "sym": "vm_run+0x64",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19992,
+     "il": [
+      "%28 = read x13",
+      "brind val:i64(%28) -> [b6, b9, b11, b12]"
+     ],
+     "ssa": [
+      "brind val:i64(%25) -> [b6, b9, b11, b12]"
+     ],
+     "block": "b5",
+     "taken_to": 19996,
+     "flow": "branch"
+    },
+    {
+     "n": 78,
+     "asm": "\tldrb\tw12, [x8, w10, uxtw]",
+     "sym": "vm_run+0x68",
+     "flags": 0,
+     "regs": {
+      "12": [
+       2,
+       1
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010067077,
+       "size": 1,
+       "value": 1,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 19996,
+     "il": [
+      "%29 = read x10",
+      "%30 = read x8",
+      "%31 = load:i8 add:i64(val:i64(%30), shl:i64(zext:i64(trunc:i32(val:i64(%29))), const:i64(0x0)))",
+      "write w12, zext:i32(val:i8(%31))"
+     ],
+     "ssa": [
+      "%31 = load:i8 add:i64(entry:i64(x0), zext:i64(add:i32(val:i32(%102), const:i32(0x2))))"
+     ],
+     "block": "b6"
+    },
+    {
+     "n": 79,
+     "asm": "\tadd\tw11, w10, #0x1",
+     "sym": "vm_run+0x6c",
+     "flags": 0,
+     "regs": {
+      "11": [
+       4,
+       12
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20000,
+     "il": [
+      "%32 = read w10",
+      "write w11, add:i32(val:i32(%32), const:i32(0x1))"
+     ],
+     "ssa": [],
+     "block": "b6"
+    },
+    {
+     "n": 80,
+     "asm": "\tcmp\tw11, w1",
+     "sym": "vm_run+0x70",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20004,
+     "il": [
+      "%33 = read w11",
+      "%34 = read w1",
+      "write nzcv, flagdef:sub.32(val:i32(%33), shl:i32(val:i32(%34), const:i32(0x0)))"
+     ],
+     "ssa": [],
+     "block": "b6"
+    },
+    {
+     "n": 81,
+     "asm": "\tand\tx12, x12, #0x7",
+     "sym": "vm_run+0x74",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20008,
+     "il": [
+      "%35 = read x12",
+      "write x12, and:i64(val:i64(%35), const:i64(0x7))"
+     ],
+     "ssa": [],
+     "block": "b6"
+    },
+    {
+     "n": 82,
+     "asm": "\tstr\tx0, [x2, x12, lsl #3]",
+     "sym": "vm_run+0x78",
+     "flags": 0,
+     "regs": {},
+     "mem": [
+      {
+       "op": "w",
+       "addr": 548948889560,
+       "size": 8,
+       "value": 4354685564936845346,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 20012,
+     "il": [
+      "%36 = read x12",
+      "%37 = read x2",
+      "%38 = read x0",
+      "store:i64 add:i64(val:i64(%37), shl:i64(zext:i64(trunc:i64(val:i64(%36))), const:i64(0x3))), val:i64(%38)"
+     ],
+     "ssa": [
+      "store:i64 add:i64(entry:i64(x2), shl:i64(and:i64(zext:i64(val:i8(%31)), const:i64(0x7)), const:i64(0x3))), val:i64(%88)"
+     ],
+     "block": "b6"
+    },
+    {
+     "n": 83,
+     "asm": "\tb.hs\t#0x1c",
+     "sym": "vm_run+0x7c",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20016,
+     "il": [
+      "%39 = read nzcv",
+      "br b7"
+     ],
+     "ssa": [
+      "br b7"
+     ],
+     "block": "b6",
+     "taken_to": 20020,
+     "flow": "branch"
+    },
+    {
+     "n": 84,
+     "asm": "\tldrb\tw11, [x8, w11, uxtw]",
+     "sym": "vm_run+0x80",
+     "flags": 0,
+     "regs": {
+      "11": [
+       12,
+       5
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010067078,
+       "size": 1,
+       "value": 5,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 20020,
+     "il": [
+      "%40 = read x11",
+      "%41 = read x8",
+      "%42 = load:i8 add:i64(val:i64(%41), shl:i64(zext:i64(trunc:i32(val:i64(%40))), const:i64(0x0)))",
+      "write w11, zext:i32(val:i8(%42))"
+     ],
+     "ssa": [
+      "%42 = load:i8 add:i64(entry:i64(x0), zext:i64(add:i32(val:i32(%102), const:i32(0x3))))"
+     ],
+     "block": "b7"
+    },
+    {
+     "n": 85,
+     "asm": "\tcmp\tw11, #0xc",
+     "sym": "vm_run+0x84",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20024,
+     "il": [
+      "%43 = read w11",
+      "write nzcv, flagdef:sub.32(val:i32(%43), const:i32(0xc))"
+     ],
+     "ssa": [],
+     "block": "b7"
+    },
+    {
+     "n": 86,
+     "asm": "\tb.hi\t#-0x74",
+     "sym": "vm_run+0x88",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20028,
+     "il": [
+      "%44 = read nzcv",
+      "br b8"
+     ],
+     "ssa": [
+      "br b8"
+     ],
+     "block": "b7",
+     "taken_to": 20032,
+     "flow": "branch"
+    },
+    {
+     "n": 87,
+     "asm": "\tldr\tx12, [x9, w11, uxtw #3]",
+     "sym": "vm_run+0x8c",
+     "flags": 0,
+     "regs": {
+      "12": [
+       1,
+       526010084944
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010101840,
+       "size": 8,
+       "value": 526010084944,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 20032,
+     "il": [
+      "%45 = read x11",
+      "%46 = read x9",
+      "%47 = load:i64 add:i64(val:i64(%46), shl:i64(zext:i64(trunc:i32(val:i64(%45))), const:i64(0x3)))",
+      "write x12, val:i64(%47)"
+     ],
+     "ssa": [
+      "%47 = load:i64 add:i64(shl:i64(zext:i64(val:i8(%42)), const:i64(0x3)), const:i64(0x9028))"
+     ],
+     "block": "b8"
+    },
+    {
+     "n": 88,
+     "asm": "\tadd\tw10, w10, #0x2",
+     "sym": "vm_run+0x90",
+     "flags": 0,
+     "regs": {
+      "10": [
+       11,
+       13
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20036,
+     "il": [
+      "%48 = read w10",
+      "write w10, add:i32(val:i32(%48), const:i32(0x2))"
+     ],
+     "ssa": [],
+     "block": "b8"
+    },
+    {
+     "n": 89,
+     "asm": "\tbr\tx12",
+     "sym": "vm_run+0x94",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20040,
+     "il": [
+      "%49 = read x12",
+      "brind val:i64(%49) -> [b3, b10]"
+     ],
+     "ssa": [
+      "brind val:i64(%47) -> [b3, b10]"
+     ],
+     "block": "b8",
+     "taken_to": 20048,
+     "flow": "branch"
+    },
+    {
+     "n": 90,
+     "asm": "\tldrb\tw12, [x8, w10, uxtw]",
+     "sym": "vm_run+0x9c",
+     "flags": 0,
+     "regs": {
+      "12": [
+       526010084944,
+       1
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010067079,
+       "size": 1,
+       "value": 1,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 20048,
+     "il": [
+      "%50 = read x10",
+      "%51 = read x8",
+      "%52 = load:i8 add:i64(val:i64(%51), shl:i64(zext:i64(trunc:i32(val:i64(%50))), const:i64(0x0)))",
+      "write w12, zext:i32(val:i8(%52))"
+     ],
+     "ssa": [
+      "%52 = load:i8 add:i64(entry:i64(x0), zext:i64(add:i32(val:i32(%102), const:i32(0x4))))"
+     ],
+     "block": "b10"
+    },
+    {
+     "n": 91,
+     "asm": "\tadd\tw11, w10, #0x1",
+     "sym": "vm_run+0xa0",
+     "flags": 0,
+     "regs": {
+      "11": [
+       5,
+       14
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20052,
+     "il": [
+      "%53 = read w10",
+      "write w11, add:i32(val:i32(%53), const:i32(0x1))"
+     ],
+     "ssa": [],
+     "block": "b10"
+    },
+    {
+     "n": 92,
+     "asm": "\tcmp\tw11, w1",
+     "sym": "vm_run+0xa4",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20056,
+     "il": [
+      "%54 = read w11",
+      "%55 = read w1",
+      "write nzcv, flagdef:sub.32(val:i32(%54), shl:i32(val:i32(%55), const:i32(0x0)))"
+     ],
+     "ssa": [],
+     "block": "b10"
+    },
+    {
+     "n": 93,
+     "asm": "\tand\tx12, x12, #0x7",
+     "sym": "vm_run+0xa8",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20060,
+     "il": [
+      "%56 = read x12",
+      "write x12, and:i64(val:i64(%56), const:i64(0x7))"
+     ],
+     "ssa": [],
+     "block": "b10"
+    },
+    {
+     "n": 94,
+     "asm": "\tldr\tx0, [x2, x12, lsl #3]",
+     "sym": "vm_run+0xac",
+     "flags": 0,
+     "regs": {},
+     "mem": [
+      {
+       "op": "r",
+       "addr": 548948889560,
+       "size": 8,
+       "value": 4354685564936845346,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 20064,
+     "il": [
+      "%57 = read x12",
+      "%58 = read x2",
+      "%59 = load:i64 add:i64(val:i64(%58), shl:i64(zext:i64(trunc:i64(val:i64(%57))), const:i64(0x3)))",
+      "write x0, val:i64(%59)"
+     ],
+     "ssa": [
+      "%59 = load:i64 add:i64(entry:i64(x2), shl:i64(and:i64(zext:i64(val:i8(%52)), const:i64(0x7)), const:i64(0x3)))"
+     ],
+     "block": "b10"
+    },
+    {
+     "n": 95,
+     "asm": "\tb.lo\t#-0x64",
+     "sym": "vm_run+0xb0",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 20068,
+     "il": [
+      "%60 = read nzcv",
+      "br b4"
+     ],
+     "ssa": [
+      "br b4"
+     ],
+     "block": "b10",
+     "taken_to": 19968,
+     "flow": "branch"
+    },
+    {
+     "n": 96,
+     "asm": "\tldrb\tw11, [x8, w11, uxtw]",
+     "sym": "vm_run+0x4c",
+     "flags": 0,
+     "regs": {
+      "11": [
+       14,
+       0
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010067080,
+       "size": 1,
+       "value": 0,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 19968,
+     "il": [
+      "%18 = read x11",
+      "%19 = read x8",
+      "%20 = load:i8 add:i64(val:i64(%19), shl:i64(zext:i64(trunc:i32(val:i64(%18))), const:i64(0x0)))",
+      "write w11, zext:i32(val:i8(%20))"
+     ],
+     "ssa": [
+      "%88 = phi:i64(zext:i64(val:i8(%14)), val:i64(%59), add:i64(val:i64(%68), val:i64(%88)), xor:i64(mul:i64(zext:i64(val:i8(%76)), const:i64(0x9e3779b97f4a7c15)), val:i64(%88))) !from(ssa-construct) !note(\"reg:x0\")",
+      "%102 = phi:i32(val:i32(%100), add:i32(val:i32(%102), const:i32(0x4)), add:i32(val:i32(%102), const:i32(0x2)), add:i32(val:i32(%102), const:i32(0x2))) !from(ssa-optimize)",
+      "%103 = phi:i32(add:i32(val:i32(%100), const:i32(0x1)), add:i32(val:i32(%102), const:i32(0x5)), add:i32(val:i32(%102), const:i32(0x3)), add:i32(val:i32(%102), const:i32(0x3))) !from(ssa-optimize)",
+      "%20 = load:i8 add:i64(entry:i64(x0), zext:i64(val:i32(%103)))"
+     ],
+     "block": "b4"
+    },
+    {
+     "n": 97,
+     "asm": "\tmov\tw12, #0x2",
+     "sym": "vm_run+0x50",
+     "flags": 0,
+     "regs": {
+      "12": [
+       1,
+       2
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19972,
+     "il": [
+      "write w12, const:i32(0x2)"
+     ],
+     "ssa": [],
+     "block": "b4"
+    },
+    {
+     "n": 98,
+     "asm": "\tcmp\tw11, #0xc",
+     "sym": "vm_run+0x54",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19976,
+     "il": [
+      "%21 = read w11",
+      "write nzcv, flagdef:sub.32(val:i32(%21), const:i32(0xc))"
+     ],
+     "ssa": [],
+     "block": "b4"
+    },
+    {
+     "n": 99,
+     "asm": "\tb.hi\t#-0x44",
+     "sym": "vm_run+0x58",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19980,
+     "il": [
+      "%22 = read nzcv",
+      "br b5"
+     ],
+     "ssa": [
+      "br b5"
+     ],
+     "block": "b4",
+     "taken_to": 19984,
+     "flow": "branch"
+    },
+    {
+     "n": 100,
+     "asm": "\tldr\tx13, [x9, w11, uxtw #3]",
+     "sym": "vm_run+0x5c",
+     "flags": 0,
+     "regs": {
+      "13": [
+       526010084892,
+       526010084940
+      ]
+     },
+     "mem": [
+      {
+       "op": "r",
+       "addr": 526010101800,
+       "size": 8,
+       "value": 526010084940,
+       "text": null
+      }
+     ],
+     "call": null,
+     "ret": null,
+     "pc": 19984,
+     "il": [
+      "%23 = read x11",
+      "%24 = read x9",
+      "%25 = load:i64 add:i64(val:i64(%24), shl:i64(zext:i64(trunc:i32(val:i64(%23))), const:i64(0x3)))",
+      "write x13, val:i64(%25)"
+     ],
+     "ssa": [
+      "%25 = load:i64 add:i64(shl:i64(zext:i64(val:i8(%20)), const:i64(0x3)), const:i64(0x9028))"
+     ],
+     "block": "b5"
+    },
+    {
+     "n": 101,
+     "asm": "\tadd\tw10, w10, w12",
+     "sym": "vm_run+0x60",
+     "flags": 0,
+     "regs": {
+      "10": [
+       13,
+       15
+      ]
+     },
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19988,
+     "il": [
+      "%26 = read w10",
+      "%27 = read w12",
+      "write w10, add:i32(val:i32(%26), shl:i32(val:i32(%27), const:i32(0x0)))"
+     ],
+     "ssa": [],
+     "block": "b5"
+    },
+    {
+     "n": 102,
+     "asm": "\tbr\tx13",
+     "sym": "vm_run+0x64",
+     "flags": 0,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": null,
+     "pc": 19992,
+     "il": [
+      "%28 = read x13",
+      "brind val:i64(%28) -> [b6, b9, b11, b12]"
+     ],
+     "ssa": [
+      "brind val:i64(%25) -> [b6, b9, b11, b12]"
+     ],
+     "block": "b5",
+     "taken_to": 20044,
+     "flow": "branch"
+    },
+    {
+     "n": 103,
+     "asm": "\tret",
+     "sym": "vm_run+0x98",
+     "flags": 2,
+     "regs": {},
+     "mem": [],
+     "call": null,
+     "ret": {
+      "x0": 4354685564936845346,
+      "text": null
+     },
+     "pc": 20044,
+     "il": [
+      "ret"
+     ],
+     "ssa": [
+      "ret val:i64(%88)"
+     ],
+     "block": "b9"
+    }
+   ],
+   "unique_pcs": 58
+  }
+ ],
+ "stats": {
+  "invocations": 1,
+  "executed_instructions": 102,
+  "unique_pcs": 58,
+  "executed_inside_function": 58,
+  "executed_outside_function": 0,
+  "lifted_instructions": 63,
+  "coverage": 0.9206349206349206,
+  "observed_transfers": 24
+ }
+}

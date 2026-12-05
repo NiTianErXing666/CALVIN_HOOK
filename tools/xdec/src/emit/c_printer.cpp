@@ -1,0 +1,662 @@
+// printFunction: assembles what the expression and statement stages produced.
+//
+// The body is printed first, because printing it is what discovers which
+// callees, entry values, helpers and register variables the preamble and the
+// declarations have to introduce.
+#include "xdec/emit/c_printer.h"
+
+#include <algorithm>
+#include <cctype>
+#include <format>
+#include <optional>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+#include "ast_lower.h"
+#include "backend_c.h"
+#include "backend_objc.h"
+#include "c_context.h"
+#include "c_expr.h"
+#include "c_helpers.h"
+#include "c_stmt.h"
+#include "xdec/obs/span.h"
+
+namespace xdec::emit {
+
+namespace {
+
+class Assembler {
+ public:
+  Assembler(const il::Function& function, const analysis::VariableTable& variables,
+            const analysis::StackFrame& frame, const StructuredFunction& structured,
+            const COptions& options)
+      : ctx_(function, variables, frame, structured, options), expressions_(ctx_) {}
+
+  PrintResult run() {
+    nameResultTemps();
+    HlFunction hl;
+    const std::string body = [&] {
+      XDEC_SPAN(span, "emit", "statements");
+      hl = lowerToHlAst(ctx_, expressions_);
+      hl.name = name();
+      hl.language = ctx_.options.language;
+      for (const auto& transform : ctx_.options.hlTransforms) {
+        if (transform) {
+          transform(ctx_.function, hl);
+        }
+      }
+      return ctx_.options.language == EmitLanguage::Objc
+                 ? renderObjcBody(*hl.body, 1)
+                 : renderCBody(*hl.body, 1);
+    }();
+    // Declarations before the preamble: naming a register variable is what
+    // introduces the entry extern the preamble has to declare. The signature
+    // comes before it for the same reason -- an imported parameter type is a
+    // type the preamble then has to define.
+    XDEC_SPAN(declSpan, "emit", "declarations");
+    const std::unordered_set<std::string_view> usedIdents =
+        filterUnusedDecls() ? collectIdentifiers(body)
+                            : std::unordered_set<std::string_view>{};
+    const std::string locals = declarations(body, usedIdents);
+    const std::string head = signature();
+
+    std::string out = preamble(body, usedIdents);
+    declSpan.end();
+    out += location();
+    out += head;
+    out += " {\n";
+    if (ctx_.hasSret && ctx_.options.language == EmitLanguage::Objc) {
+      out += "  void* _sret /* in x8 */;\n";
+    }
+    out += locals;
+    out += body;
+    out += "}\n";
+    return PrintResult{std::move(out), std::move(hl)};
+  }
+
+ private:
+  [[nodiscard]] bool filterUnusedDecls() const noexcept {
+    return ctx_.options.language == EmitLanguage::Objc || !ctx_.options.hlTransforms.empty();
+  }
+
+  [[nodiscard]] static bool isIdentChar(unsigned char c) noexcept {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+           (c >= '0' && c <= '9') || c == '_';
+  }
+
+  [[nodiscard]] static bool isIdentStart(unsigned char c) noexcept {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
+  }
+
+  /// Single-pass lexical scan of `hay` into a zero-copy token set so unused
+  /// declaration pruning is O(|body| + N) rather than O(N * |body|) on
+  /// multi-megabyte decompiled functions.
+  [[nodiscard]] static std::unordered_set<std::string_view> collectIdentifiers(
+      std::string_view hay) {
+    std::unordered_set<std::string_view> out;
+    out.reserve(std::min<std::size_t>(hay.size() / 64 + 64, 262144));
+    const char* const data = hay.data();
+    const std::size_t n = hay.size();
+    std::size_t i = 0;
+    while (i < n) {
+      const unsigned char c = static_cast<unsigned char>(data[i]);
+      if (!isIdentChar(c)) {
+        ++i;
+        continue;
+      }
+      const std::size_t start = i++;
+      while (i < n && isIdentChar(static_cast<unsigned char>(data[i]))) {
+        ++i;
+      }
+      // Numeric/hex literals start with a digit and never match a C identifier;
+      // skipping them avoids inserting tens of thousands of unique constants.
+      if (isIdentStart(c)) {
+        out.emplace(data + start, i - start);
+      }
+    }
+    return out;
+  }
+
+  [[nodiscard]] static bool isIdentifierUsed(
+      const std::unordered_set<std::string_view>& usedIdents,
+      std::string_view hay, std::string_view ident) noexcept {
+    if (ident.empty()) {
+      return false;
+    }
+    if (isIdentStart(static_cast<unsigned char>(ident.front()))) {
+      bool allIdent = true;
+      for (const char ch : ident) {
+        if (!isIdentChar(static_cast<unsigned char>(ch))) {
+          allIdent = false;
+          break;
+        }
+      }
+      if (allIdent) {
+        return usedIdents.contains(ident);
+      }
+    }
+    std::size_t pos = 0;
+    while ((pos = hay.find(ident, pos)) != std::string_view::npos) {
+      const bool leftOk =
+          pos == 0 || !isIdentChar(static_cast<unsigned char>(hay[pos - 1]));
+      const std::size_t end = pos + ident.size();
+      const bool rightOk =
+          end >= hay.size() || !isIdentChar(static_cast<unsigned char>(hay[end]));
+      if (leftOk && rightOk) {
+        return true;
+      }
+      pos = end;
+    }
+    return false;
+  }
+  /// Every op result that must not be re-evaluated at its uses gets a name.
+  /// For a load this is semantics, not style: SSA fixed the value at the
+  /// definition, so re-printing the dereference at a later use would re-read
+  /// memory across intervening stores. Calls, intrinsics and untracked
+  /// register reads are the same story.
+  void nameResultTemps() {
+    for (const il::BlockId blockId : ctx_.function.blockHandles()) {
+      for (const il::OpId opId : ctx_.function.block(blockId).ops) {
+        const il::Op& op = ctx_.function.op(opId);
+        switch (op.code) {
+          case il::OpCode::Load:
+          case il::OpCode::Call:
+          case il::OpCode::Intrinsic:
+          case il::OpCode::ReadReg:
+            break;
+          default:
+            continue;
+        }
+        if (!op.result.valid() || ctx_.deadOps.contains(opId.index())) {
+          continue;
+        }
+        ctx_.tempNames[op.result.index()] = std::format(
+            "t{}", ctx_.variables.temps().size() + ctx_.tempNames.size());
+      }
+    }
+  }
+
+  // -- signature and declarations ---------------------------------------------
+
+  [[nodiscard]] uint64_t entryVa() const {
+    return ctx_.function.block(ctx_.function.entryBlock()).va;
+  }
+
+  [[nodiscard]] std::string name() const {
+    if (!ctx_.options.name.empty()) {
+      return ctx_.options.name;
+    }
+    const SymbolRef symbol = ctx_.symbolAt(entryVa());
+    if (symbol.exact() && symbol.isFunction) {
+      return symbol.name;
+    }
+    return std::format("sub_{:x}", entryVa());
+  }
+
+  /// Where in the binary this function sits, when the symbol table can say
+  /// something the name cannot.
+  ///
+  /// Only for an entry *inside* a symbol. The interesting case is the one this
+  /// was written for: a stripped library with one large exported symbol, whose
+  /// interior is reached only through a dispatcher, so every function worth
+  /// decompiling is some offset into it. `sub_844e0` and
+  /// `Java_..._afRDLog+0x334` are the same address, and only the second one
+  /// tells a reader what they are reading.
+  [[nodiscard]] std::string location() const {
+    const SymbolRef symbol = ctx_.symbolAt(entryVa());
+    if (!symbol.found() || symbol.exact()) {
+      return {};  // unnamed, or already named by the signature
+    }
+    return std::format("// {:#x}: {}+{:#x}\n", entryVa(), symbol.name, symbol.offset);
+  }
+
+  /// The parameter list, by position.
+  ///
+  /// Variable recovery only knows about the argument registers whose entry value
+  /// the function actually reads, which is the right thing for it to know and
+  /// the wrong thing to print directly: a function that reads only x3 would get
+  /// `f(uint64_t a3)`, and a caller passing one argument would then be binding it
+  /// to what the body treats as argument four. A C parameter list is positional,
+  /// so it runs from zero to the highest register used, and a position the body
+  /// never reads is declared and left unused rather than skipped.
+  [[nodiscard]] std::string signature() {
+    std::vector<const analysis::Variable*> byIndex;
+    for (const analysis::Variable& variable : ctx_.variables.arguments()) {
+      const int index = CContext::argumentPosition(variable);
+      if (index < 0) {
+        continue;
+      }
+      byIndex.resize(std::max(byIndex.size(), static_cast<std::size_t>(index) + 1));
+      byIndex[static_cast<std::size_t>(index)] = &variable;
+    }
+
+    // A header that declared this symbol outranks inference outright, and only
+    // here. Elsewhere the two are weighed against each other (see
+    // TypeBinder::consistent) because inference had evidence; a signature is
+    // the one place it has almost none -- an argument register's width is
+    // whatever the body happened to read, and its count is a lower bound.
+    const types::TypeEntry* proto = ctx_.prototype();
+    if (proto != nullptr) {
+      return importedSignature(*proto, byIndex);
+    }
+
+    const std::optional<analysis::CType>& returned = ctx_.variables.returnType();
+    const types::TypeId typedReturn = ctx_.functionReturnType();
+    const SymbolRef entrySym = ctx_.symbolAt(entryVa());
+    const bool objcVoid =
+        entrySym.exact() && !entrySym.typeEncoding.empty() &&
+        entrySym.typeEncoding.front() == 'v';
+    const std::string returnSpelling =
+        objcVoid ? std::string{"void"}
+                 : (typedReturn.valid() ? ctx_.spell(typedReturn)
+                                        : (returned ? returned->format() : "void"));
+    if (ctx_.options.language == EmitLanguage::Objc) {
+      if (entrySym.exact() && !entrySym.displayName.empty()) {
+        std::vector<std::pair<std::string, std::string>> paramList;
+        paramList.reserve(byIndex.size());
+        for (std::size_t index = 0; index < byIndex.size(); ++index) {
+          if (byIndex[index] == nullptr) {
+            paramList.emplace_back("uint64_t",
+                                   ctx_.positionalArgumentName(static_cast<int>(index)));
+          } else {
+            paramList.emplace_back(byIndex[index]->type.format(),
+                                   ctx_.argumentName(*byIndex[index]));
+          }
+        }
+        const std::string objcHead = formatObjcMethodSignature(
+            entrySym.displayName, entrySym.typeEncoding, returnSpelling, paramList);
+        if (!objcHead.empty()) {
+          return ctx_.hasSret ? (objcHead + " /* sret: void* _sret */") : objcHead;
+        }
+      }
+    }
+    std::string out = std::format("{} {}(", returnSpelling, name());
+    for (std::size_t index = 0; index < byIndex.size(); ++index) {
+      out += index == 0 ? "" : ", ";
+      if (byIndex[index] == nullptr) {
+        out += std::format("uint64_t {} /* unused */",
+                           ctx_.positionalArgumentName(static_cast<int>(index)));
+        continue;
+      }
+      out += std::format("{} {}", byIndex[index]->type.format(),
+                         ctx_.argumentName(*byIndex[index]));
+    }
+    if (ctx_.hasSret) {
+      out += byIndex.empty() ? "void* _sret /* x8 sret */"
+                             : ", void* _sret /* x8 sret */";
+    } else if (byIndex.empty()) {
+      out += "void";
+    }
+    return out + ")";
+  }
+
+  /// The signature a header declared, extended by whatever the body reads past
+  /// the end of it.
+  ///
+  /// That extension is not a correction of the header. A function whose
+  /// prototype takes two arguments and whose body reads x2 is either variadic,
+  /// or compiled against a different header, or reading a register that
+  /// happens to be live -- and in every one of those cases the body's use is a
+  /// fact, so it is declared and marked rather than dropped. Dropping it would
+  /// leave the body referring to a parameter the signature never introduced.
+  [[nodiscard]] std::string importedSignature(
+      const types::TypeEntry& proto,
+      const std::vector<const analysis::Variable*>& byIndex) {
+    const std::optional<analysis::CType>& returned = ctx_.variables.returnType();
+    const std::string inferredReturn = returned ? returned->format() : "void";
+    std::string out =
+        std::format("{} {}(", declaredOr(proto.returnType, inferredReturn), name());
+    std::size_t printed = 0;
+    for (std::size_t index = 0; index < proto.params.size(); ++index) {
+      const types::FunctionParam& param = proto.params[index];
+      std::string paramName = param.name;
+      if (paramName.empty()) {
+        paramName = index < byIndex.size() && byIndex[index] != nullptr
+                        ? ctx_.argumentName(*byIndex[index])
+                        : ctx_.positionalArgumentName(static_cast<int>(index));
+      }
+      out += printed++ == 0 ? "" : ", ";
+      const bool inRegisters = ctx_.binder()->registerShaped(param.type);
+      out += inRegisters
+                 ? ctx_.spellDeclaration(param.type, paramName)
+                 : std::format("uint64_t {} /* {} by value */", paramName,
+                               ctx_.options.types->format(param.type));
+    }
+    for (std::size_t index = proto.params.size(); index < byIndex.size(); ++index) {
+      out += printed++ == 0 ? "" : ", ";
+      if (byIndex[index] == nullptr) {
+        out += std::format("uint64_t {} /* unused */",
+                           ctx_.positionalArgumentName(static_cast<int>(index)));
+        continue;
+      }
+      out += std::format("{} {} /* beyond the prototype */",
+                         byIndex[index]->type.format(),
+                         ctx_.argumentName(*byIndex[index]));
+    }
+    if (proto.variadic) {
+      out += printed == 0 ? "..." : ", ...";
+    } else if (printed == 0) {
+      out += "void";
+    }
+    return out + ")";
+  }
+
+  [[nodiscard]] std::string declarations(
+      std::string_view body,
+      const std::unordered_set<std::string_view>& usedIdents) {
+    const bool pruneUnused = filterUnusedDecls();
+    std::string out;
+    std::vector<const analysis::Variable*> locals;
+    for (const analysis::Variable& variable : ctx_.variables.locals()) {
+      locals.push_back(&variable);
+    }
+    std::sort(locals.begin(), locals.end(),
+              [](const analysis::Variable* lhs, const analysis::Variable* rhs) {
+                return lhs->stackDelta > rhs->stackDelta;
+              });
+    for (const analysis::Variable* local : locals) {
+      // An aliased local is a field of the struct declared at its base delta
+      // (see applyImportedTypes) and gets no declaration of its own.
+      if (local->aliasBase.has_value()) {
+        continue;
+      }
+      // Every write to this slot is a dead spill (see
+      // analysis::findDeadStackStores): nothing in the body assigns or reads
+      // it, so there is nothing left for a declaration to name.
+      if (ctx_.deadLocalStackDeltas.contains(local->stackDelta)) {
+        continue;
+      }
+      // A local a call or syscall site typed outranks the CType inference
+      // below: `struct timeval var_10` says what the sixteen bytes at this
+      // slot actually are, where `uint64_t var_10` is only ever the width of
+      // the widest single access into them (see applyImportedTypes).
+      if (local->importedType.has_value()) {
+        appendLine(out, 1,
+                   std::format("{}; // sp{:+}",
+                               ctx_.spellDeclaration(*local->importedType, local->name),
+                               local->stackDelta));
+        continue;
+      }
+      appendLine(out, 1, std::format("{} {}; // sp{:+}", local->type.format(),
+                                     local->name, local->stackDelta));
+    }
+    // The registers that stayed in op form: their incoming value is the
+    // caller's, which is what the entry extern says.
+    for (const auto& [rootIndex, variable] : ctx_.regVars) {
+      const il::RegId root{rootIndex};
+      const std::string entry =
+          std::format("__entry_{}", ctx_.function.registers()[root].name);
+      ctx_.entryLeaves.emplace(entry, variable.width);
+      appendLine(out, 1,
+                 std::format("{} {} = {}; // {} register, not tracked by SSA",
+                             intType(variable.width), variable.name, entry,
+                             il::toString(ctx_.function.registers()[root].regClass)));
+    }
+    // Plain scalar temps -- the overwhelming majority on a large flattened
+    // function -- gain nothing from one declaration per line: bucket them by
+    // C type (preserving first-seen type order) and comma-join up to
+    // kMaxPerLine per line so alternating pointer/integer types do not explode
+    // into tens of thousands of one-variable declaration lines. Typed
+    // (imported/aliased) declarations keep their own line, each spelled
+    // differently by `spellDeclaration`.
+    constexpr std::size_t kMaxPerLine = 12;
+    std::vector<std::string> typeOrder;
+    std::unordered_map<std::string, std::vector<std::string>> byType;
+    std::string typedDecls;
+    const auto addPlain = [&](std::string type, std::string name) {
+      auto [it, inserted] = byType.try_emplace(type);
+      if (inserted) {
+        typeOrder.push_back(std::move(type));
+      }
+      it->second.push_back(std::move(name));
+    };
+    for (const analysis::Variable& temp : ctx_.variables.temps()) {
+      if (pruneUnused && !isIdentifierUsed(usedIdents, body, temp.name)) {
+        continue;
+      }
+      addPlain(temp.type.format(), temp.name);
+    }
+    for (const auto& [valueIndex, temp] : ctx_.tempNames) {
+      if (pruneUnused && !isIdentifierUsed(usedIdents, body, temp)) {
+        continue;
+      }
+      // An imported type wins over the measured width here, and only here: the
+      // body already printed this value as a field access through that type,
+      // so declaring it as the eight bytes the load read would be declaring
+      // something the body then uses as a pointer.
+      if (const types::TypeId declared = ctx_.typeOfValue(il::ValueId{valueIndex});
+          declared.valid()) {
+        appendLine(typedDecls, 1, std::format("{};", ctx_.spellDeclaration(declared, temp)));
+        continue;
+      }
+      const uint32_t width = ctx_.function.value(il::ValueId{valueIndex}).type.bits();
+      addPlain(intType(width == 0 ? 64 : width), temp);
+    }
+    // Subexpressions ExprPrinter promoted out of duplicated text: same
+    // declare-once shape as the temps above, just named by CSE order rather
+    // than by the op that defines them.
+    for (const CseTemp& temporary : ctx_.cseTemps) {
+      addPlain(temporary.pointer
+                   ? "uint8_t*"
+                   : intType(temporary.width == 0 ? 64 : temporary.width),
+               temporary.name);
+    }
+    for (const std::string& type : typeOrder) {
+      const std::vector<std::string>& names = byType.at(type);
+      for (std::size_t start = 0; start < names.size(); start += kMaxPerLine) {
+        const std::size_t end = std::min(names.size(), start + kMaxPerLine);
+        std::string line = names[start];
+        for (std::size_t idx = start + 1; idx < end; ++idx) {
+          line += ", " + names[idx];
+        }
+        appendLine(out, 1, std::format("{} {};", type, line));
+      }
+    }
+    out += typedDecls;
+    if (!out.empty()) {
+      out += '\n';
+    }
+    return out;
+  }
+
+  /// The fixed addresses the body dereferenced, as declarations.
+  ///
+  /// Declared as untyped storage rather than as the type each is read at,
+  /// because the two are not the same question: this code reads the same address
+  /// at one, four and eight bytes, and picking one of those as "the" type would
+  /// make the other accesses look like something they are not. An array of bytes
+  /// says exactly what is known — a place in memory, of at least the width
+  /// something read from it.
+  ///
+  /// What the declaration adds is the part the dereference cannot carry: where
+  /// the address lives, and whether the program can write there. `const` is not
+  /// decoration on a read-only section; it is the statement that every load from
+  /// it yields the value in the file, which is the difference between a constant
+  /// of the program and an observation of its state.
+  [[nodiscard]] std::string globalDeclarations(
+      std::string_view body,
+      const std::unordered_set<std::string_view>& usedIdents) {
+    const bool pruneUnused = filterUnusedDecls();
+    std::string out;
+    for (const auto& [address, global] : ctx_.globals) {
+      if (pruneUnused && !isIdentifierUsed(usedIdents, body, global.name)) {
+        continue;
+      }
+      const char* qualifier = global.facts.writable ? "" : "const ";
+      std::string where = global.facts.section.empty()
+                              ? std::string{}
+                              : std::format(" in {}", global.facts.section);
+      // A header that declared this symbol knows what it is, which is exactly
+      // the thing the untyped form above cannot say. The address still goes in
+      // the comment, because that is what makes either form checkable.
+      const types::Binding* bound = bindingFor(address);
+      if (bound != nullptr && !bound->isFunction) {
+        out += std::format("extern {}; // {:#x}{}\n",
+                           ctx_.spellDeclaration(bound->type, global.name), address,
+                           where);
+        continue;
+      }
+      out += std::format("extern {}uint8_t {}[]; // {:#x}{}, {}\n", qualifier,
+                         global.name, address, where,
+                         global.facts.writable ? "writable" : "read-only");
+    }
+    return out;
+  }
+
+  /// The imported declaration for an address, or null.
+  ///
+  /// Only the symbol that starts there. A GOT slot naming an import is the
+  /// other case the binder can answer, and it is deliberately not asked here:
+  /// the slot holds a *pointer* to the import, so a prototype found that way
+  /// describes what is called through the slot and not the slot itself, and
+  /// the place that distinction can be honoured is the indirect call site
+  /// rather than the declaration of the storage.
+  [[nodiscard]] const types::Binding* bindingFor(uint64_t address) const {
+    const types::TypeBinder* binder = ctx_.binder();
+    if (binder == nullptr) {
+      return nullptr;
+    }
+    const types::Binding& direct = binder->at(address);
+    return direct.valid() ? &direct : nullptr;
+  }
+
+  /// The kernel entry points the body reached, as declarations.
+  ///
+  /// A syscall is not a call to anything in this translation unit and not a
+  /// call to libc either, so nothing else in the output would introduce these
+  /// names. Declaring them here is what makes `sys_write(1, buf, n)` read as a
+  /// call with a known signature rather than as three registers going into a
+  /// name; the size and offset types it needs come from the two headers, which
+  /// are only included when a syscall put them there.
+  [[nodiscard]] std::string syscallDeclarations() const {
+    if (ctx_.syscalls.empty()) {
+      return {};
+    }
+    std::string out =
+        "#include <stddef.h>\n"
+        "#include <sys/types.h>\n";
+    for (const std::string& tag : ctx_.syscallTags) {
+      out += std::format("{};\n", tag);
+    }
+    for (const auto& [name, prototype] : ctx_.syscalls) {
+      out += prototype + '\n';
+    }
+    return out;
+  }
+
+  [[nodiscard]] std::string preamble(
+      std::string_view body,
+      const std::unordered_set<std::string_view>& usedIdents) {
+    const bool pruneUnused = filterUnusedDecls();
+    std::string out =
+        "#include <stdint.h>\n"
+        "#include <stdbool.h>\n";
+    // `<string.h>` only when an analysis::findFoldableStringStores run
+    // actually printed as a synthesized `strcpy` (see
+    // StmtPrinter::printFoldedStringStore) -- an ordinary decompile that
+    // never used the idiom gets no new include at all.
+    if (!ctx_.foldableStringStores.empty()) {
+      out += "#include <string.h>\n";
+    }
+    out +=
+        "// 128-bit machine values: vector registers and wide arithmetic.\n"
+        "typedef unsigned __int128 uint128_t;\n"
+        "typedef __int128 int128_t;\n";
+    std::string externs;
+    for (const auto& [address, callee] : ctx_.callees) {
+      if (pruneUnused && !isIdentifierUsed(usedIdents, body, callee)) {
+        continue;
+      }
+      // The address stays in a comment even when the name came from the symbol
+      // table: the name is what makes the call readable, the address is what
+      // makes it checkable against a disassembler.
+      const types::Binding* bound = bindingFor(address);
+      if (bound != nullptr && bound->isFunction) {
+        externs += std::format("{}; // {:#x}\n",
+                               ctx_.spellDeclaration(bound->type, callee), address);
+        continue;
+      }
+      externs += std::format("uint64_t {}(); // {:#x}\n", callee, address);
+    }
+    for (const auto& [leaf, width] : ctx_.entryLeaves) {
+      // A leaf `options.entryRegs` actually resolved is a platform fact, not
+      // an unknown external -- see analysis/entry_reg.h and
+      // CContext::anchoredEntryLeaves. Printed as a `#define` so every use
+      // reads the concrete value directly, with the formula that produced it
+      // in a comment for whoever is checking it against docs/21.
+      if (const auto anchored = ctx_.anchoredEntryLeaves.find(leaf);
+          anchored != ctx_.anchoredEntryLeaves.end()) {
+        externs += std::format("#define {} {:#x}ULL // resolved by platform entry-reg facts\n",
+                               leaf, anchored->second);
+        continue;
+      }
+      externs += std::format("extern const {} {};\n", intType(width), leaf);
+    }
+    externs += syscallDeclarations();
+    externs += globalDeclarations(body, usedIdents);
+    const std::string helpers = helperDeclarations(ctx_.helpers, ctx_.options.helpersHeader);
+    // Definitions last to build and first to print: everything above may have
+    // been what mentioned a type, and C needs the definition before the use.
+    out += typeDefinitions();
+    if (!externs.empty() || !helpers.empty()) {
+      out += externs;
+      out += helpers;
+      out += '\n';
+    }
+    return out;
+  }
+
+  /// The imported type where it can be declared over this body, and the
+  /// inferred one with the header's claim in a comment where it cannot (see
+  /// TypeBinder::registerShaped).
+  [[nodiscard]] std::string declaredOr(types::TypeId imported,
+                                       const std::string& inferred) {
+    if (ctx_.binder()->registerShaped(imported)) {
+      return ctx_.spell(imported);
+    }
+    return std::format("{} /* header says {} */", inferred,
+                       ctx_.options.types->format(imported));
+  }
+
+  /// Definitions of the imported types this output mentions.
+  ///
+  /// Only the ones mentioned. A preset header carries thousands of
+  /// declarations, and a preamble that defined all of them would make the
+  /// decompiled function the smaller half of its own file.
+  [[nodiscard]] std::string typeDefinitions() const {
+    if (ctx_.options.types == nullptr || ctx_.usedTypes.empty()) {
+      return {};
+    }
+    const std::string text = ctx_.options.types->formatDefinitions(ctx_.usedTypes);
+    return text.empty() ? text : text + "\n";
+  }
+
+  CContext ctx_;
+  ExprPrinter expressions_;
+};
+
+}  // namespace
+
+std::string printFunction(const il::Function& function,
+                          const analysis::VariableTable& variables,
+                          const analysis::StackFrame& frame,
+                          const StructuredFunction& structured,
+                          const COptions& options) {
+  return printFunctionWithAst(function, variables, frame, structured, options).text;
+}
+
+PrintResult printFunctionWithAst(const il::Function& function,
+                                 const analysis::VariableTable& variables,
+                                 const analysis::StackFrame& frame,
+                                 const StructuredFunction& structured,
+                                 const COptions& options) {
+  std::optional<Assembler> assembler;
+  {
+    XDEC_SPAN(span, "emit", "context");
+    assembler.emplace(function, variables, frame, structured, options);
+  }
+  return assembler->run();
+}
+
+}  // namespace xdec::emit
