@@ -10,7 +10,7 @@
 
 - QBDI（源码构建，内含 LLVM 22）静态链接进 `libqtrace.so`；Enforcing 的 untrusted_app 下
   JIT 可执行内存可用，**不需要** `setenforce 0`。
-- 入口 `bti c` + movz/movk thunk → `entry.S` 捕获 `x0–x8/x18/x29/x30/sp/fpcr/fpsr/q0–q7`
+- 入口 `bti c` + movz/movk thunk → `entry.S` 捕获 `x0–x17/x18/x29/x30/sp/fpcr/fpsr/q0–q7`
   → 最外层调用切每线程 dispatch 栈 → 注入 QBDI 状态 → `vm.run(trampoline, 真实LR)`。
 - 重入：`depth>0` 时不再切栈，只复制现场并恢复寄存器后 `b trampoline` 原生执行。
 - 最外层调用的 helper 现场保存在 **dispatch 栈**上：被 trace 函数运行期间，真实栈上不保留任何
@@ -19,7 +19,7 @@
   （PLT 标注）、RET 的 x0/q0、字符串与 4 字节 ASCII、FP 参数/返回值。
 - JNI：真实 JNIEnv 下解码 jstring（`"hello jni"`）、基本类型参数与返回值。
 - 测试：`unit/run.sh`（values/symbols/jni 解析/config+writer）+ `test/run-device.sh`
-  （原生 10 个目标 + 多线程 + bin 解码 + 1 MiB 预算 + app 内 JNI selftest，共 39 项，全绿）。
+  （原生 10 个目标 + 多线程 + bin 解码 + 1 MiB 预算 + app 内 JNI selftest，共 45 项，全绿）。
 - 真实 app 端到端：`test/app`（com.qtrace.demo）每秒调 `nativeCheckEnv()` 读
   `/proc/self/maps` 与 `/proc/self/status`；`qtrace run` 注入后抓到 9288 条指令、
   `/proc/self/maps` 字符串参数、`strcmp("magisk"/"frida"/"TracerPid:")`、
@@ -103,6 +103,89 @@ QTRB 的消费端从"人读"扩展到"反编译器可处理"。xdec 全量源码
 
 完整设计与真实 VMP 的扩展点见 `xdec/README.md`；`xdec/demo-qvm.sh` 可离线复现。
 
+### 0.3 流程与健壮性修订（2026-12-05）
+
+- **一次 trace 反编译整条调用链**：`qtrace export --calls` 额外写 `<dir>.calls`，callgraph
+  按模块内调用嵌套（xdec 用 `calleeTarget` 选覆盖）。trace 一次导出函数，就能按偏移反编译
+  它调用的解释器和每个 handler，不必再按 offset 上设备抓第二次；VMPacker 实测与两遍结果
+  逐字节一致。flat engine 不受 `--calls` 影响（逐字节相同）。
+- **`xdec/pipeline.py`**：一条命令跑完 engine → 反编译入口和占执行量大头的被调函数
+  （给出深度、占比，判断入口是否只是包装器）→ `trace.ir.json`（解释器、handler、被调函数的
+  IL 一并提升：VMPacker 38,110/38,127 行带 IL，原先只有入口的 17 行）→ `handlers.json`。
+- **模块范围**：`--image lib.so` 按 PT_LOAD 范围剔除 `trace.modules` 里其它模块的行；
+  原先它们被算成越界的模块偏移。
+- **不再静默吞数据**：截断/未知记录在 `show`/`export`/`qtrace_ir` 里都会告警（`export --strict`
+  直接失败）；`export -o` 只覆盖自己的 engine 目录，其它目录需 `--force`。
+- **`vmp_handlers.py`**：每条指令只归属一次 handler 执行。原先计数被 handler 自身的执行次数
+  放大（175 次执行 → 计数 ×175），且对 handler 数是 O(n²)：38k 条的 trace 从 220s 降到 0.26s。
+- **host CLI**：`qtrace pull`（每线程一个文件，`adb exec-out` 取二进制）、`show` 支持多文件、
+  `run --addr/--set key=value/--config-file`（配置在主机上用设备端同一个解析器校验，写错不推）。
+- **`trace.scope = function`**：只插桩 `[target, target+scope_bytes)`，用来盯一个小分发函数
+  而不拖慢调用方。
+
+### 0.3 真机 DroidGuard init 抓取：四处修正（2026-12-05）
+
+`re/dgdev/xdec_init/` 里那份完整 init trace（90,470,794 条 guest 指令、13.6M 次基本块进入）
+是拿这套工具在真机上憋出来的；过程中暴露的四个问题都已在代码里修掉，回归在 `test/run-device.sh`：
+
+1. **callee-saved 必须注入且必须回灌**（两个独立 bug，症状都是"被 trace 的函数一切正常，调用方随后崩"）：
+   - `EntryCtx` 原来没有 x19–x28，`Run()` 又把 GPR 状态清零 → guest 以 x19–x28=0 起跑。
+     被 trace 的函数自己 save/restore 不受影响，但它返回后**调用方**的 x19–x28 就成了 QBDI 引擎的
+     残留值。DroidGuard 的回放线程就是这么崩的（init 返回后调用 ss，`JNIEnv*` 已经在 x19 里丢了）。
+     现在入场按真实值注入，返回路径从 ctx 回灌给调用方。
+   - 同一个错误在 **d8–d15** 上还有一份：返回路径只恢复 q0–q3（返回值），调用方的
+     `double` 局部（DroidGuard 回放里的 `t0`）被 QBDI 的 FP 状态覆盖 → 打印出
+     "init returned … in 88954 s"。现在 q4–q7 也从 ctx 回灌。
+2. **sp 的归属**：被 trace 函数自己的尾声已经把 sp 恢复到调用方值；thunk 再按"入口 sp"设置一次，
+   等于把调用方的栈整体错位（同一个回放线程随后用错位的 sp 读参数，崩在 guest VM 里）。
+   `Run()` 现在在**正常返回**时回灌运行结束时的 sp，只有"中途被限额停住"才用入口 sp。
+3. **`Writer::End` 之后要 Flush**：进程常在 traced 调用返回后立刻崩（钩子环境如此），
+   End 记录留在 L1 缓冲里就永远丢了；现在每次 traced 调用结束都 flush（flush 线程本就每批 fflush，
+   这样崩溃最多丢最后 1 s 的数据）。
+4. **Symbolizer 按映射判覆盖**：一个模块可以被加载两次（相隔几 GB），APK 还会同时映射 dex。
+   原来用 `[min(base), max(end)]` 一个区间，`the.apk` 的区间跨了半个地址空间，`target.addr`
+   被解析成同名 libc++（META 里 base/off 全错，`trace.always` 全部落空）。现在 Module 保存每条
+   映射的 (start, end, ELF vaddr)，符号值按 ELF vaddr 存、查表时用命中实例的 bias。
+
+另外两条实测经验：
+
+- **traced 代码里不能再有别的 inline hook**：dgcall 在 `the.apk` 里装了 6 个入口钩子
+  （JNI 入口 + 记录发射器 0x104f8）。VM 在 QBDI 里执行到 `bl 0x104f8` 时命中钩子的
+  `b`（跳去模块外），QBDI 的"非插桩调用"路径和钩子 trampoline 叠加，VM 状态会慢慢走偏
+  （实测 init 在 5.1M 块时拿一个垃圾值去调 `NewGlobalRef`）。回放前用 `HookUninstall`
+  把钩子全撤掉后，同一段 init 一路跑完。**要 trace 一个函数，就别在它的执行路径上留别的钩子。**
+- **`trace.always` 的粒度是"块起点"**：比较树的 join（handler 尾巴 `b 0x14744` 的落点）
+  常常在一条 fallthrough 路径上被"顺路穿过"（前一个块从 0x14720 一路走到 0x14754），
+  这些地址不会成为块起点。把"包含这些地址的块起点"一并列进 always，才不会漏掉这部分调度。
+
+> 第 1–7 节是 2026-12-04 的初版设计，键名与 CLI 以 [README](README.md) 为准。
+
+### 0.5 逐指令 trace 提速（2026-12-06）
+
+目标是默认只留"模块+偏移 / 反汇编 / 变化寄存器"，可选功能全部开关化，并测出真实上限。
+
+- **默认值**：`trace.mem=none`、`trace.strings=off`（原来 rw/on），新增 `trace.symbols=off`、
+  `trace.asm=on`。内存回调默认不安装；字符串探测只在显式打开时做。
+- **按 pc 记忆化**：`InsnMemo[16K]` 直接映射，缓存 sym_id/asm_id/isCall/isRet。命中时不再调
+  `getInstAnalysis`、不再查符号、不再对汇编文本做字符串哈希（原先每条指令都做，符号路径还带
+  Symbolizer 的互斥锁和 ELF 查找）。`ANALYSIS_SYMBOL` 不再请求。
+- **记录路径零分配**：`BinInsn/BinBlock/BinMem/BinMemPc` 直接写 L1 缓冲（原先每条记录一个
+  `std::vector` + 拷贝），预算/截断/窗口逻辑集中到 `Begin/Slot/End`。L1 的锁每 64 KiB 取一次
+  （外部 `qtrace_flush` 仍能安全插入），`clock_gettime` 改为每 256 条记录一次（原先每条一次，
+  实测占 30% 时间）。
+- **触发方式**：`qtrace run --mem/--strings/--symbols/--asm/--fp`；生成的配置只在显式要求时写这些键。
+- **实测**（Pixel 5，400 万条指令的 `t_spin` 循环，`test/bench-device.sh`）：旧库旧默认 5.52 s →
+  新库新默认 1.51 s（3.7×，2.65 M insn/s，89 MB/s）；同配置 5.52 → 2.58 s（2.1×）。
+  主机上记录路径 2.5–5.3 GB/s（`unit/bench_writer.cpp`），瓶颈在 QBDI 的 PRE/POST 回调
+  （约 200–300 ns/指令），不在格式化/写盘。逐指令 1 GB/s 在这个引擎上不可达；上亿条指令用
+  `trace.granularity=block`（每秒约 1300 万条指令覆盖，轨迹按块集合增长）。
+- **`qtrace pull` 修复**：原先 `ls 'dir/prefix*'` 把通配符引掉，永远 "nothing matches"；
+  现在对前缀做字符校验后裸拼，`exec-out` 取回逐字节一致（回归新增该检查）。
+- **模块基址修正**：16 KB `p_align` 的 so 里 R 段（vaddr 0）和 RX 段（vaddr 0x4000）共享
+  文件页 0；`VaddrOf` 原来取第一个命中段，把 RX 映射算成 vaddr 0，`module_base` 高了一页，
+  tracedb 行偏移全部偏 0x4000（xdec 报 "entry address is not mapped"）。现在按映射的可执行位
+  选段、按页对齐算 vaddr；回归里加了一项 `target_off == nm 的 ELF vaddr`。
+
 ---
 
 ## 1. 总体形态
@@ -144,14 +227,17 @@ QBDI 的 `vm.call(fn, args)` 用参数表和**虚拟栈**执行，用在 JNI 上
 因此采用**状态注入**：
 
 1. hook 的 replacement 是一个 per-target thunk（汇编），入口时保存
-   `x0–x8, x18, x29/lr, 真实 sp, fpcr/fpsr` 到描述符上下文；
+   `x0–x8, x18, x29/lr, 真实 sp, fpcr/fpsr` 到描述符上下文，`x9–x17` 另存进 thunk 的
+   80 字节栈帧（VMPacker 这类非标准 ABI 从 x16 传 token）；
 2. 切到**每线程独立 dispatch 栈**（避免和被 trace 函数抢同一段栈），调用 dispatcher；
 3. dispatcher 把保存的值写进 `vm->getGPRState()`：
-   `x0–x8`、`sp = 真实 SP`、`lr = 真实 LR`、`x18`、`fpcr/fpsr`，其余清零；
+   `x0–x17`、`x19–x28`、`sp = 真实 SP`、`lr = 真实 LR`、`x18`、`q0–q7`、`fpcr/fpsr`，
+   其余清零（callee-saved 为什么必须注入、返回时为什么必须回灌，见 0.3）；
 4. `vm->run(trampoline, 真实 LR)` —— 原函数在自己的真实栈上跑，结束时 `ret` 到真实 LR，
    QBDI 在 stop 地址前停下；
-5. dispatcher 返回后，thunk 恢复现场：`sp` 回真实值、`x0` 取返回值（float/double 取 `FPRState.v0`），
-   `ret` 回调用方。
+5. dispatcher 返回后，thunk 恢复现场：`sp` 取**运行结束时的值**（正常返回时函数尾声已恢复，
+   中途停住才用入口值）、`x0` 取返回值（float/double 取 `FPRState.v0`）、
+   `x19–x28`/`q4–q7` 回灌调用方的值，`ret` 回调用方。
 
 收益：栈参数天然可见；被 trace 函数的栈帧与原生调用完全一致（ART 的栈扫描/挂起信号
 看到的是正常 native frame）；返回值保真。

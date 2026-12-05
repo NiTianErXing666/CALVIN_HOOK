@@ -62,11 +62,15 @@ void TestConfig() {
               "trace.regs = all\n"
               "trace.mem = rw\n"
               "trace.strings = off\n"
+              "trace.symbols = on\n"
+              "trace.asm = off\n"
               "trace.fp = true\n"
               "trace.max_insns = 1234\n"
               "trace.max_mem = 0x1000\n"
               "trace.out = /tmp/qtrace-%p-%t.jsonl\n"
               "trace.format = text\n"
+              "trace.scope = function\n"
+              "trace.scope_bytes = 0x200\n"
               "trace.block_signals = 1\n"
               "trace.verbose = on\n"
               "trace.max_threads = 16\n");
@@ -89,15 +93,35 @@ void TestConfig() {
     assert(cfg.regs == qtrace::RegsMode::All);
     assert(cfg.mem == qtrace::MemMode::ReadWrite);
     assert(cfg.strings == false);
+    assert(cfg.symbols == true);
+    assert(cfg.asm_text == false);
     assert(cfg.fp == true);
     assert(cfg.max_insns == 1234);
     assert(cfg.max_mem == 0x1000);
     assert(cfg.out == "/tmp/qtrace-%p-%t.jsonl");
     assert(cfg.format == qtrace::OutFormat::Text);
+    assert(cfg.scope_function);
+    assert(cfg.scope_bytes == 0x200);
     assert(cfg.block_signals == true);
     assert(cfg.verbose == true);
     assert(cfg.max_threads == 16);
     printf("ok: config fields\n");
+
+    // Defaults: instruction trace with module+offset, disassembly and changed
+    // registers only. Memory, string probing and symbol lookup cost extra.
+    {
+        qtrace::Config d;
+        assert(!d.scope_function);
+        assert(d.scope_bytes == 0x400);
+        assert(d.mem == qtrace::MemMode::None);
+        assert(!d.strings);
+        assert(!d.symbols);
+        assert(d.asm_text);
+        ExpectBadConfig("trace.scope = bogus\n");
+        ExpectBadConfig("trace.scope_bytes = 4\n");  // below the 16-byte minimum
+        ExpectBadConfig("trace.symbols = maybe\n");
+        ExpectBadConfig("trace.asm = 2\n");
+    }
 
     assert(qtrace::ExpandPath("%p-%t", 123, 456) == "123-456");
     assert(qtrace::ExpandPath("/x/%p/%q/%t", 123, 456) == "/x/123/%q/456");

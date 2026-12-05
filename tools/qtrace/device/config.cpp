@@ -126,6 +126,16 @@ bool ParseConfigStream(std::istream& in, Config* cfg, std::string* err) {
                 *err = BadValue(line_no, key, value);
                 return false;
             }
+        } else if (key == "trace.granularity") {
+            const std::string v = Lower(value);
+            if (v == "insn") {
+                cfg->granularity = Granularity::Inst;
+            } else if (v == "block") {
+                cfg->granularity = Granularity::Block;
+            } else {
+                *err = BadValue(line_no, key, value);
+                return false;
+            }
         } else if (key == "trace.mem") {
             const std::string v = Lower(value);
             if (v == "none") {
@@ -145,11 +155,28 @@ bool ParseConfigStream(std::istream& in, Config* cfg, std::string* err) {
                 *err = BadValue(line_no, key, value);
                 return false;
             }
+        } else if (key == "trace.symbols") {
+            if (!ParseBoolValue(value, &cfg->symbols)) {
+                *err = BadValue(line_no, key, value);
+                return false;
+            }
+        } else if (key == "trace.asm") {
+            if (!ParseBoolValue(value, &cfg->asm_text)) {
+                *err = BadValue(line_no, key, value);
+                return false;
+            }
         } else if (key == "trace.fp") {
             if (!ParseBoolValue(value, &cfg->fp)) {
                 *err = BadValue(line_no, key, value);
                 return false;
             }
+        } else if (key == "trace.repeat") {
+            if (!ParseU64(value, &cfg->repeat)) {
+                *err = BadValue(line_no, key, value);
+                return false;
+            }
+        } else if (key == "trace.always") {
+            cfg->always = value;
         } else if (key == "trace.max_insns") {
             if (!ParseU64(value, &cfg->max_insns)) {
                 *err = BadValue(line_no, key, value);
@@ -168,6 +195,22 @@ bool ParseConfigStream(std::istream& in, Config* cfg, std::string* err) {
                 return false;
             }
             cfg->max_bytes = v;
+        } else if (key == "trace.scope") {
+            if (value == "module") {
+                cfg->scope_function = false;
+            } else if (value == "function") {
+                cfg->scope_function = true;
+            } else {
+                *err = BadValue(line_no, key, value);
+                return false;
+            }
+        } else if (key == "trace.scope_bytes") {
+            uint64_t v = 0;
+            if (!ParseU64(value, &v) || v < 16 || v > (1ull << 20)) {
+                *err = BadValue(line_no, key, value);
+                return false;
+            }
+            cfg->scope_bytes = v;
         } else if (key == "trace.flush_ms") {
             uint64_t v = 0;
             if (!ParseU64(value, &v) || v > 60000) {

@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -158,7 +159,7 @@ def main() -> int:
     ap.add_argument("-o", "--out", required=True, help="output C file")
     args = ap.parse_args()
 
-    xdec_bin = args.xdec or __import__("os").environ.get("XDEC_BIN")
+    xdec_bin = args.xdec or os.environ.get("XDEC_BIN")
     if xdec_bin is None:
         xdec_bin = str(Path(__file__).resolve().parents[3] / "tools" / "xdec" / "build" / "bin" / "xdec")
     xdec = import_xdec(xdec_bin)
@@ -176,7 +177,9 @@ def main() -> int:
 
     overrides = {}
     if args.map:
-        raw = json.load(open(args.map, encoding="utf-8"))
+        # Either inline JSON (as shown in the help text) or a file holding it.
+        raw = json.loads(args.map if args.map.lstrip().startswith("{")
+                         else Path(args.map).read_text(encoding="utf-8"))
         overrides = {int(k, 0): tuple(v) for k, v in raw.items()}
 
     classes = {}

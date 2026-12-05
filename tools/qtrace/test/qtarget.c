@@ -29,6 +29,22 @@ __attribute__((noinline)) int t_rec(int n) {
     return n + r;
 }
 
+// Throughput probe: one traced invocation runs a long loop that mixes ALU
+// work with a volatile load/store, so instruction-record cost and
+// memory-callback cost can both be measured from a single call.
+volatile uint64_t g_spin_sink;
+
+__attribute__((noinline)) uint64_t t_spin(uint64_t n) {
+    uint64_t a = 1, b = 2;
+    volatile uint64_t *sink = &g_spin_sink;
+    for (uint64_t i = 0; i < n; i++) {
+        a = a * 3 + 1;
+        b ^= a;
+        *sink += b;
+    }
+    return a + b;
+}
+
 // A frame larger than the entry trampoline's context: it proves the tracer does
 // not keep live state on the traced function's own stack.
 __attribute__((noinline)) int t_bigframe(int n) {

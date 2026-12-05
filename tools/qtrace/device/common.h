@@ -36,6 +36,10 @@ struct alignas(16) EntryCtx {
     uint64_t tramp;   // 256      original entry (hook trampoline) for reentrancy
     uint64_t desc;    // 264      TargetDesc* (reloaded after the prepare call)
     uint64_t x9_17[9]; // 272     x9 - x17 captured by the thunk's 80-byte frame
+    // 344: the callee-saved registers. A traced run starts them at the
+    // caller's live values (not zero) and the caller gets its own values
+    // back: the callee-saved contract holds whatever the guest did.
+    uint64_t x19_28[10]; // 344 x19 - x28
 };
 
 constexpr size_t kCtxQ = 0;
@@ -50,7 +54,8 @@ constexpr size_t kCtxAction = 248;
 constexpr size_t kCtxTramp = 256;
 constexpr size_t kCtxDesc = 264;
 constexpr size_t kCtxX9 = 272;
-constexpr size_t kCtxSize = 352;  // sizeof(EntryCtx), 16-byte aligned
+constexpr size_t kCtxX19 = 344;
+constexpr size_t kCtxSize = 432;  // sizeof(EntryCtx), 16-byte aligned
 
 static_assert(offsetof(EntryCtx, q) == kCtxQ, "EntryCtx ABI");
 static_assert(offsetof(EntryCtx, x) == kCtxX, "EntryCtx ABI");
@@ -64,6 +69,7 @@ static_assert(offsetof(EntryCtx, action) == kCtxAction, "EntryCtx ABI");
 static_assert(offsetof(EntryCtx, tramp) == kCtxTramp, "EntryCtx ABI");
 static_assert(offsetof(EntryCtx, desc) == kCtxDesc, "EntryCtx ABI");
 static_assert(offsetof(EntryCtx, x9_17) == kCtxX9, "EntryCtx ABI");
+static_assert(offsetof(EntryCtx, x19_28) == kCtxX19, "EntryCtx ABI");
 static_assert(sizeof(EntryCtx) == kCtxSize, "EntryCtx ABI");
 static_assert(alignof(EntryCtx) >= 16, "EntryCtx ABI");
 

@@ -1,10 +1,12 @@
 // qtrace host CLI: generate a config, push everything, inject the agent into a
-// running app (or start it), and render traces.
+// running app (or start it), fetch the traces and render them.
 //
 //   qtrace run --package com.example.app --module libfoo.so --symbol Java_...
 //              --sig "(JLjava/lang/String;)I" [--device SERIAL] [--inject PATH]
 //              [--lib PATH] [--config PATH] [--out PATH] [--launch]
-//   qtrace show FILE [--raw]
+//   qtrace pull --package com.example.app [-o DIR]       fetch qtrace-* from the device
+//   qtrace show FILE... [--raw|--jsonl]
+//   qtrace export FILE... -o DIR [--calls]               xdec tracedb engine
 //
 // This is a thin orchestrator around adb + hook-inject; the tracing itself
 // happens inside the target process.
@@ -18,6 +20,8 @@
 
 #include <limits.h>
 #include <unistd.h>
+
+#include "config.h"
 
 // host/tracedb_export.cpp
 int CommandExportDb(int argc, char** argv);
@@ -45,14 +49,16 @@ std::string ExeDir() {
     return slash == std::string::npos ? std::string(".") : path.substr(0, slash);
 }
 
-std::string Run(const std::string& cmd, bool* ok = nullptr) {
+// `merge_stderr` stays off for binary transfers: adb diagnostics on stderr
+// must not land inside the file being fetched.
+std::string Run(const std::string& cmd, bool* ok = nullptr, bool merge_stderr = true) {
     std::string out;
-    FILE* p = popen((cmd + " 2>&1").c_str(), "r");
+    FILE* p = popen((cmd + (merge_stderr ? " 2>&1" : " 2>/dev/null")).c_str(), "r");
     if (p == nullptr) {
         if (ok) *ok = false;
         return out;
     }
-    char buf[4096];
+    char buf[65536];
     size_t n;
     while ((n = fread(buf, 1, sizeof(buf), p)) > 0) out.append(buf, n);
     const int rc = pclose(p);
@@ -60,27 +66,45 @@ std::string Run(const std::string& cmd, bool* ok = nullptr) {
     return out;
 }
 
+std::string Trim(const std::string& s) {
+    size_t b = 0, e = s.size();
+    while (b < e && (s[b] == ' ' || s[b] == '\n' || s[b] == '\r' || s[b] == '\t')) b++;
+    while (e > b && (s[e - 1] == ' ' || s[e - 1] == '\n' || s[e - 1] == '\r' || s[e - 1] == '\t')) e--;
+    return s.substr(b, e - b);
+}
+
 void Usage() {
     fprintf(stderr,
-            "qtrace - QBDI-based JNI tracer (host side)\n"
+            "qtrace - QBDI-based function tracer (host side)\n"
             "\n"
-            "  qtrace run --package PKG --module LIB (--symbol SYM | --offset OFF) [options]\n"
+            "  qtrace run --package PKG (--symbol SYM | --offset OFF | --addr ADDR) [options]\n"
+            "    --module LIB       module holding the target (default: any, for --symbol)\n"
             "    --offset OFF       target offset in --module (stripped modules)\n"
+            "    --addr ADDR        absolute target address (as ASLR mapped it this run)\n"
             "    --sig SIG          Java signature, e.g. \"(JLjava/lang/String;)I\"\n"
+            "    --set KEY=VALUE    any config key (repeatable), e.g. --set trace.scope=function\n"
+            "    --config-file F    push this config instead of generating one (validated here)\n"
             "    --device SERIAL    adb serial (default: first device)\n"
             "    --inject PATH      host hook-inject binary (default: build path)\n"
             "    --lib PATH         host libqtrace.so (default: .build-device)\n"
             "    --config PATH      device config path (default /data/local/tmp/qtrace.cfg)\n"
-            "    --out PATH         device trace path (default /data/local/tmp/qtrace-%%p-%%t.jsonl)\n"
+            "    --out PATH         device trace path (default /data/user/0/<pkg>/files/qtrace-%%p-%%t.bin)\n"
             "    --launch           start the app before injecting\n"
-            "    --mem MODE         rw|w|r|none (default rw)\n"
+            "    --mem MODE         rw|w|r|none (default none)\n"
             "    --regs MODE        changes|all|none (default changes)\n"
+            "    --strings ON|OFF   BL/RET argument string probing (default off)\n"
+            "    --symbols ON|OFF   symbol names per instruction (default off: module+offset)\n"
+            "    --asm ON|OFF       disassembly text per instruction (default on)\n"
+            "    --fp ON|OFF        q0 in return records (default off)\n"
             "    --modules LIST     extra instrumented modules, comma separated\n"
             "    --format FMT       bin|jsonl|text (default bin)\n"
             "    --entry NAME       injected entry (default qtrace_agent_main)\n"
             "    --arg STRING       argument passed to the entry (-A)\n"
-            "  qtrace show FILE [--raw|--jsonl]   (binary traces decode automatically)\n"
-            "  qtrace export TRACE.bin... -o DIR  write an xdec tracedb v6 engine\n");
+            "  qtrace pull [--package PKG | --dir DIR] [-o DIR] [--device SERIAL] [--prefix NAME]\n"
+            "                      fetch every trace file (one per thread) with adb exec-out\n"
+            "  qtrace show FILE... [--raw|--jsonl]   (binary traces decode automatically)\n"
+            "  qtrace export FILE.bin... -o DIR [--image lib.so] [--calls]\n"
+            "                      write an xdec tracedb v6 engine (--calls: + <DIR>.calls)\n");
 }
 
 struct RunOptions {
@@ -88,50 +112,121 @@ struct RunOptions {
     std::string module;
     std::string symbol;
     std::string offset;  // target.offset (stripped modules), hex or decimal
+    std::string addr;    // target.addr, absolute
     std::string sig;
     std::string device;
     std::string inject;
     std::string lib;
     std::string config = "/data/local/tmp/qtrace.cfg";
     std::string out;  // empty: default to the app's files dir
-    std::string mem = "rw";
+    std::string mem = "none";
     std::string regs = "changes";
+    std::string strings;  // empty: device default (off)
+    std::string symbols;  // empty: device default (off)
+    std::string asm_text; // empty: device default (on)
+    std::string fp;       // empty: device default (off)
     std::string format = "bin";
     std::string modules;
     std::string entry = "qtrace_agent_main";
     std::string arg;          // passed to the entry (-A)
+    std::vector<std::string> set;  // extra "key=value" lines
+    std::string config_file;  // hand-written config to push as-is
     bool launch = false;
 };
 
-std::string Adb(const RunOptions& o, const std::string& args) {
+std::string Adb(const std::string& device, const std::string& args) {
     std::string cmd = "adb ";
-    if (!o.device.empty()) cmd += "-s " + Quote(o.device) + " ";
+    if (!device.empty()) cmd += "-s " + Quote(device) + " ";
     return cmd + args;
 }
 
+bool ReadTextFile(const std::string& path, std::string* out) {
+    FILE* f = fopen(path.c_str(), "rb");
+    if (f == nullptr) return false;
+    char buf[8192];
+    size_t n;
+    out->clear();
+    while ((n = fread(buf, 1, sizeof(buf), f)) > 0) out->append(buf, n);
+    const bool ok = ferror(f) == 0;
+    fclose(f);
+    return ok;
+}
+
+// "key=value" or "key = value" -> a "key = value" config line.
+bool NormalizeSetting(const std::string& raw, std::string* line) {
+    const size_t eq = raw.find('=');
+    if (eq == std::string::npos) return false;
+    const std::string key = Trim(raw.substr(0, eq));
+    const std::string value = Trim(raw.substr(eq + 1));
+    if (key.empty()) return false;
+    *line = key + " = " + value;
+    return true;
+}
+
 int CommandRun(const RunOptions& o) {
-    if (o.package.empty() || o.module.empty() ||
-        (o.symbol.empty() && o.offset.empty())) {
-        Usage();
+    const bool generated = o.config_file.empty();
+    if (o.package.empty()) {
+        fprintf(stderr, "qtrace run: --package is needed to locate the process\n");
         return 2;
+    }
+    if (generated) {
+        if (o.symbol.empty() && o.offset.empty() && o.addr.empty()) {
+            Usage();
+            return 2;
+        }
+        if (!o.offset.empty() && o.module.empty()) {
+            fprintf(stderr, "qtrace run: --offset is relative to --module\n");
+            return 2;
+        }
     }
 
     // Config file on the host, then on the device.
     const char* ext = o.format == "jsonl" ? ".jsonl" : (o.format == "text" ? ".txt" : ".bin");
-    const std::string out =
-        o.out.empty() ? "/data/user/0/" + o.package + "/files/qtrace-%p-%t" + ext : o.out;
     std::string cfg;
-    cfg += "target.module = " + o.module + "\n";
-    if (!o.symbol.empty()) cfg += "target.symbol = " + o.symbol + "\n";
-    if (!o.offset.empty()) cfg += "target.offset = " + o.offset + "\n";
-    if (!o.sig.empty()) cfg += "target.sig = " + o.sig + "\n";
-    if (!o.modules.empty()) cfg += "trace.modules = " + o.modules + "\n";
-    cfg += "trace.mem = " + o.mem + "\n";
-    cfg += "trace.regs = " + o.regs + "\n";
-    cfg += "trace.strings = on\n";
-    cfg += "trace.fp = on\n";
-    cfg += "trace.out = " + out + "\n";
-    cfg += "trace.format = " + o.format + "\n";
+    if (generated) {
+        const std::string out = o.out.empty()
+                                    ? "/data/user/0/" + o.package + "/files/qtrace-%p-%t" + ext
+                                    : o.out;
+        if (!o.module.empty()) cfg += "target.module = " + o.module + "\n";
+        if (!o.symbol.empty()) cfg += "target.symbol = " + o.symbol + "\n";
+        if (!o.offset.empty()) cfg += "target.offset = " + o.offset + "\n";
+        if (!o.addr.empty()) cfg += "target.addr = " + o.addr + "\n";
+        if (!o.sig.empty()) cfg += "target.sig = " + o.sig + "\n";
+        if (!o.modules.empty()) cfg += "trace.modules = " + o.modules + "\n";
+        cfg += "trace.mem = " + o.mem + "\n";
+        cfg += "trace.regs = " + o.regs + "\n";
+        // Only write the optional features when asked for: the device-side
+        // defaults are the cheap ones.
+        if (!o.strings.empty()) cfg += "trace.strings = " + o.strings + "\n";
+        if (!o.symbols.empty()) cfg += "trace.symbols = " + o.symbols + "\n";
+        if (!o.asm_text.empty()) cfg += "trace.asm = " + o.asm_text + "\n";
+        if (!o.fp.empty()) cfg += "trace.fp = " + o.fp + "\n";
+        cfg += "trace.out = " + out + "\n";
+        cfg += "trace.format = " + o.format + "\n";
+        for (const std::string& setting : o.set) {
+            std::string line;
+            if (!NormalizeSetting(setting, &line)) {
+                fprintf(stderr, "qtrace run: --set expects KEY=VALUE, got '%s'\n",
+                        setting.c_str());
+                return 2;
+            }
+            cfg += line + "\n";
+        }
+    } else if (!ReadTextFile(o.config_file, &cfg)) {
+        fprintf(stderr, "cannot read %s\n", o.config_file.c_str());
+        return 1;
+    }
+
+    // The device parser is compiled in: a bad key or value is reported here,
+    // before anything reaches the device (on the device it only shows up in
+    // logcat as "config error", and the hook is silently never installed).
+    qtrace::Config parsed;
+    std::string cfg_err;
+    if (!qtrace::LoadConfigText(cfg.c_str(), &parsed, &cfg_err)) {
+        fprintf(stderr, "config error (nothing was pushed): %s\n", cfg_err.c_str());
+        return 2;
+    }
+    const std::string out = parsed.out;
 
     char host_cfg[] = "/tmp/qtrace-host-XXXXXX";
     const int cfg_fd = mkstemp(host_cfg);
@@ -151,33 +246,35 @@ int CommandRun(const RunOptions& o) {
 
     bool ok = true;
     bool push_ok = true;
-    Run(Adb(o, "push " + Quote(host_cfg) + " " + Quote(o.config)), &push_ok);
+    Run(Adb(o.device, "push " + Quote(host_cfg) + " " + Quote(o.config)), &push_ok);
     if (!push_ok) {
         fprintf(stderr, "cannot push the config to %s\n", o.config.c_str());
         unlink(host_cfg);
         return 1;
     }
-    Run(Adb(o, "push " + Quote(o.lib) + " /data/local/tmp/libqtrace.so"), &push_ok);
+    Run(Adb(o.device, "push " + Quote(o.lib) + " /data/local/tmp/libqtrace.so"), &push_ok);
     if (!push_ok) {
         fprintf(stderr, "cannot push %s\n", o.lib.c_str());
         unlink(host_cfg);
         return 1;
     }
-    Run(Adb(o, "push " + Quote(o.inject) + " /data/local/tmp/hook-inject"), &push_ok);
+    Run(Adb(o.device, "push " + Quote(o.inject) + " /data/local/tmp/hook-inject"), &push_ok);
     unlink(host_cfg);
     if (!push_ok) {
         fprintf(stderr, "cannot push %s\n", o.inject.c_str());
         return 1;
     }
-    Run(Adb(o, "shell chmod 755 /data/local/tmp/hook-inject"), &ok);
+    Run(Adb(o.device, "shell chmod 755 /data/local/tmp/hook-inject"), &ok);
 
     if (o.launch) {
-        Run(Adb(o, "shell monkey -p " + Quote(o.package) + " -c android.intent.category.LAUNCHER 1"),
+        Run(Adb(o.device,
+                "shell monkey -p " + Quote(o.package) +
+                    " -c android.intent.category.LAUNCHER 1"),
             &ok);
         Run("sleep 2");
     }
 
-    std::string pid = Run(Adb(o, "shell pidof " + Quote(o.package)), &ok);
+    std::string pid = Run(Adb(o.device, "shell pidof " + Quote(o.package)), &ok);
     while (!pid.empty() && (pid.back() == '\n' || pid.back() == '\r')) pid.pop_back();
     if (pid.empty()) {
         fprintf(stderr, "package %s is not running (use --launch)\n", o.package.c_str());
@@ -186,18 +283,22 @@ int CommandRun(const RunOptions& o) {
 
     std::string cfg_path = o.config;
     if (out.rfind("/data/user/0/", 0) == 0) {
-        std::string uid = Run(Adb(o, "shell su -c " + Quote("stat -c %u /data/user/0/" + o.package)));
+        std::string uid = Run(Adb(o.device,
+                                  "shell su -c " +
+                                      Quote("stat -c %u /data/user/0/" + o.package)));
         while (!uid.empty() && (uid.back() == '\n' || uid.back() == '\r')) uid.pop_back();
         if (!uid.empty()) {
-            Run(Adb(o, "shell su -c " +
-                           Quote("mkdir -p /data/user/0/" + o.package + "/files && chown " + uid +
-                                 ":" + uid + " /data/user/0/" + o.package + "/files")));
+            Run(Adb(o.device,
+                    "shell su -c " +
+                        Quote("mkdir -p /data/user/0/" + o.package + "/files && chown " + uid +
+                              ":" + uid + " /data/user/0/" + o.package + "/files")));
             // Apps cannot read /data/local/tmp: give them their own copy.
             const std::string app_cfg = "/data/user/0/" + o.package + "/files/qtrace.cfg";
             bool copied = true;
-            Run(Adb(o, "shell su -c " +
-                           Quote("cp " + o.config + " " + app_cfg + " && chown " + uid + ":" + uid +
-                                 " " + app_cfg + " && chmod 600 " + app_cfg)),
+            Run(Adb(o.device,
+                    "shell su -c " +
+                        Quote("cp " + o.config + " " + app_cfg + " && chown " + uid + ":" +
+                              uid + " " + app_cfg + " && chmod 600 " + app_cfg)),
                 &copied);
             if (copied) cfg_path = app_cfg;
         }
@@ -209,17 +310,104 @@ int CommandRun(const RunOptions& o) {
                                      " -l /data/local/tmp/libqtrace.so -e " + o.entry +
                                      (o.arg.empty() ? " -A " + cfg_path : " -A " + o.arg)).c_str());
     printf("injecting into pid %s\n", pid.c_str());
-    const std::string inject_out = Run(Adb(o, su), &ok);
+    const std::string inject_out = Run(Adb(o.device, su), &ok);
     printf("%s", inject_out.c_str());
     if (!ok) return 1;
 
     const std::string hint = o.arg.empty() ? out : o.arg;
-    if (hint.rfind("/data/local/tmp/", 0) == 0) {
-        printf("\ntrace: adb pull %s ./qtrace.jsonl\n", hint.c_str());
-    } else {
-        printf("\ntrace: adb shell su -c 'cat %s' > qtrace.jsonl\n", hint.c_str());
+    std::string names = hint;
+    for (const char* key : {"%p", "%t"}) {
+        size_t at;
+        while ((at = names.find(key)) != std::string::npos) names.replace(at, 2, "*");
     }
+    const size_t slash = hint.rfind('/');
+    const std::string dir = slash == std::string::npos ? std::string(".") : hint.substr(0, slash);
+    printf("\ntrace: %s\n", hint.c_str());
+    if (dir.rfind("/data/local/tmp/", 0) == 0) {
+        printf("  adb pull %s ./\n", names.c_str());
+    } else {
+        printf("  qtrace pull --dir %s -o .%s%s\n", Quote(dir).c_str(),
+               o.device.empty() ? "" : " --device ", o.device.c_str());
+    }
+    printf("  qtrace show <file>            decode\n");
+    printf("  qtrace export <file>... -o engine --image <lib.so> --calls   xdec\n");
     return 0;
+}
+
+struct PullOptions {
+    std::string package;
+    std::string dir;
+    std::string device;
+    std::string prefix = "qtrace-";
+    std::string local = ".";
+};
+
+// Fetches every trace file of a run. A pattern like qtrace-%p-%t produces one
+// file per traced thread, and `adb shell cat` over a glob would concatenate
+// them (a decoder stops at the second file's magic), so each is fetched
+// separately through `adb exec-out`, which does not touch binary data.
+int CommandPull(const PullOptions& o) {
+    if (o.dir.empty() && o.package.empty()) {
+        fprintf(stderr, "qtrace pull: --package or --dir is needed\n");
+        return 2;
+    }
+    const std::string dir = o.dir.empty() ? "/data/user/0/" + o.package + "/files" : o.dir;
+    // The glob must reach the device shell unquoted or `ls` looks for a file
+    // literally named "qtrace-*". Keep the prefix to the characters our own
+    // trace names use, so no quoting is needed around it.
+    if (o.prefix.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-") !=
+        std::string::npos) {
+        fprintf(stderr, "qtrace pull: bad --prefix '%s'\n", o.prefix.c_str());
+        return 2;
+    }
+    const std::string glob = dir + "/" + o.prefix + "*";
+    std::string listing = Trim(Run(Adb(o.device, "shell " + Quote("ls " + glob))));
+    bool su = false;
+    if (listing.empty()) {
+        listing = Trim(Run(Adb(o.device, "shell " + Quote("su -c " + Quote("ls " + glob)))));
+        su = true;
+    }
+    if (listing.empty() || listing.rfind("ls:", 0) == 0 || listing.find("Permission denied") != std::string::npos ||
+        listing.find("No such file") != std::string::npos) {
+        fprintf(stderr, "qtrace pull: nothing matches %s on the device%s\n", glob.c_str(),
+                su ? " (also tried through su)" : "");
+        return 1;
+    }
+
+    int pulled = 0;
+    size_t start = 0;
+    while (start < listing.size()) {
+        size_t end = listing.find('\n', start);
+        if (end == std::string::npos) end = listing.size();
+        const std::string remote = Trim(listing.substr(start, end - start));
+        start = end + 1;
+        if (remote.empty()) continue;
+        const std::string name = remote.substr(remote.rfind('/') + 1);
+        const std::string local = o.local + "/" + name;
+        bool ok = false;
+        const std::string data = Run(
+            Adb(o.device, std::string(su ? "exec-out su -c " : "exec-out ") +
+                              Quote("cat " + Quote(remote))),
+            &ok, false);
+        FILE* f = fopen(local.c_str(), "wb");
+        if (f == nullptr) {
+            fprintf(stderr, "qtrace pull: cannot create %s\n", local.c_str());
+            return 1;
+        }
+        fwrite(data.data(), 1, data.size(), f);
+        fclose(f);
+        const bool binary = name.size() > 4 && name.compare(name.size() - 4, 4, ".bin") == 0;
+        printf("%s -> %s (%zu bytes)%s\n", remote.c_str(), local.c_str(), data.size(),
+               ok ? "" : "  [adb reported an error]");
+        if (binary && (data.size() < 4 || data.compare(0, 4, "QTRB") != 0)) {
+            fprintf(stderr,
+                    "qtrace pull: %s is not a QTRB trace (empty file, or the process was "
+                    "still holding it unflushed)\n",
+                    local.c_str());
+        }
+        pulled++;
+    }
+    return pulled != 0 ? 0 : 1;
 }
 
 
@@ -322,13 +510,19 @@ bool IsBinaryTrace(const char* path) {
     return n == 4 && memcmp(magic, "QTRB", 4) == 0;
 }
 
-bool DecodeBinaryTrace(const char* path, bool jsonl) {
+// 0 = decoded to the end of the file, 1 = cannot open, 3 = the record stream
+// is cut (a partial record, or a kind this decoder predates).
+int DecodeBinaryTrace(const char* path, bool jsonl) {
     FILE* f = fopen(path, "rb");
-    if (f == nullptr) return false;
+    if (f == nullptr) {
+        fprintf(stderr, "qtrace: cannot open %s\n", path);
+        return 1;
+    }
     char magic[4];
     if (fread(magic, 1, 4, f) != 4 || memcmp(magic, "QTRB", 4) != 0) {
         fclose(f);
-        return false;
+        fprintf(stderr, "qtrace: %s is not a QTRB trace\n", path);
+        return 1;
     }
     BinReader r;
     r.f = f;
@@ -427,6 +621,43 @@ bool DecodeBinaryTrace(const char* path, bool jsonl) {
                 }
                 break;
             }
+            case 10: {  // block (trace.granularity = block)
+                uint32_t n = 0;
+                uint64_t pc = 0, end = 0;
+                uint8_t nchg = 0;
+                if (!r.U32(&n) || !r.U64(&pc) || !r.U64(&end) || !r.U8(&nchg)) goto done;
+                struct Chg {
+                    int reg;
+                    uint64_t before, after;
+                } chg[32];
+                for (uint8_t i = 0; i < nchg && i < 32; i++) {
+                    uint8_t reg = 0;
+                    if (!r.U8(&reg) || !r.U64(&chg[i].before) || !r.U64(&chg[i].after)) goto done;
+                    chg[i].reg = reg;
+                }
+                if (jsonl) {
+                    printf("{\"k\":\"block\",\"n\":%u,\"pc\":\"%s\",\"end\":\"%s\"",
+                           n, HexStr(pc).c_str(), HexStr(end).c_str());
+                    if (nchg > 0) {
+                        printf(",\"chg\":{");
+                        for (uint8_t i = 0; i < nchg && i < 32; i++) {
+                            if (i) printf(",");
+                            printf("\"%s\":[\"%s\",\"%s\"]", RegN(chg[i].reg),
+                                   HexStr(chg[i].before).c_str(), HexStr(chg[i].after).c_str());
+                        }
+                        printf("}");
+                    }
+                    printf("}\n");
+                } else {
+                    printf("#%u block %s..%s", n, HexStr(pc).c_str(), HexStr(end).c_str());
+                    for (uint8_t i = 0; i < nchg && i < 32; i++) {
+                        printf("  %s=%s->%s", RegN(chg[i].reg), HexStr(chg[i].before).c_str(),
+                               HexStr(chg[i].after).c_str());
+                    }
+                    printf("\n");
+                }
+                break;
+            }
             case 3: {  // mem
                 uint32_t n = 0, size = 0;
                 uint8_t op = 0, has_value = 0;
@@ -446,6 +677,27 @@ bool DecodeBinaryTrace(const char* path, bool jsonl) {
                     printf("#%u mem %s %s sz=%u", n, op ? "w" : "r", HexStr(addr).c_str(), size);
                     if (has_value) printf(" val=%s", HexStr(value).c_str());
                     if (!text.empty()) printf(" %s", text.c_str());
+                    printf("\n");
+                }
+                break;
+            }
+            case 11: {  // mem_pc (block granularity: access tagged with its pc)
+                uint64_t pc = 0, addr = 0, value = 0;
+                uint32_t size = 0;
+                uint8_t op = 0, has_value = 0;
+                if (!r.U64(&pc) || !r.U8(&op) || !r.U64(&addr) || !r.U32(&size) ||
+                    !r.U8(&has_value) || !r.U64(&value)) {
+                    goto done;
+                }
+                if (jsonl) {
+                    printf("{\"k\":\"mem_pc\",\"pc\":\"%s\",\"op\":\"%s\",\"addr\":\"%s\",\"sz\":%u",
+                           HexStr(pc).c_str(), op ? "w" : "r", HexStr(addr).c_str(), size);
+                    if (has_value) printf(",\"val\":\"%s\"", HexStr(value).c_str());
+                    printf("}\n");
+                } else {
+                    printf("mem_pc %s %s %s sz=%u", HexStr(pc).c_str(), op ? "w" : "r",
+                           HexStr(addr).c_str(), size);
+                    if (has_value) printf(" val=%s", HexStr(value).c_str());
                     printf("\n");
                 }
                 break;
@@ -597,29 +849,55 @@ bool DecodeBinaryTrace(const char* path, bool jsonl) {
                 goto done;  // unknown record: stop decoding
         }
     }
-done:
     fclose(f);
-    return true;
+    return 0;
+done:
+    {
+        const long at = ftell(f);
+        fclose(f);
+        fprintf(stderr,
+                "qtrace: %s: the record stream is cut at byte %ld (a partial record, or a "
+                "kind this build does not know); the records before it are shown\n",
+                path, at);
+    }
+    return 3;
 }
 
+bool ShowTextTrace(const char* path, bool raw);
+
 int CommandShow(int argc, char** argv) {
-    if (argc < 3) {
+    std::vector<std::string> paths;
+    bool raw = false;
+    bool jsonl = false;
+    for (int i = 2; i < argc; i++) {
+        if (strcmp(argv[i], "--raw") == 0) raw = true;
+        else if (strcmp(argv[i], "--jsonl") == 0) jsonl = true;
+        else paths.push_back(argv[i]);
+    }
+    if (paths.empty()) {
         Usage();
         return 2;
     }
-    const char* path = argv[2];
-    bool raw = false;
-    bool jsonl = false;
-    for (int i = 3; i < argc; i++) {
-        if (strcmp(argv[i], "--raw") == 0) raw = true;
-        else if (strcmp(argv[i], "--jsonl") == 0) jsonl = true;
+    // Several files (one per traced thread) are rendered back to back; each
+    // starts with its own meta record.
+    int rc = 0;
+    for (const std::string& path : paths) {
+        int r = 0;
+        if (IsBinaryTrace(path.c_str())) {
+            r = DecodeBinaryTrace(path.c_str(), jsonl);
+        } else {
+            r = ShowTextTrace(path.c_str(), raw) ? 0 : 1;
+        }
+        if (r != 0) rc = r;
     }
-    if (IsBinaryTrace(path)) return DecodeBinaryTrace(path, jsonl) ? 0 : 1;
+    return rc;
+}
 
+bool ShowTextTrace(const char* path, bool raw) {
     FILE* f = fopen(path, "r");
     if (f == nullptr) {
         fprintf(stderr, "cannot open %s\n", path);
-        return 1;
+        return false;
     }
     char line[8192];
     while (fgets(line, sizeof(line), f) != nullptr) {
@@ -733,7 +1011,7 @@ int CommandShow(int argc, char** argv) {
         printf("\n");
     }
     fclose(f);
-    return 0;
+    return true;
 }
 
 }  // namespace
@@ -764,6 +1042,9 @@ int main(int argc, char** argv) {
             else if (a == "--module") o.module = next();
             else if (a == "--symbol") o.symbol = next();
             else if (a == "--offset") o.offset = next();
+            else if (a == "--addr") o.addr = next();
+            else if (a == "--set") o.set.push_back(next());
+            else if (a == "--config-file") o.config_file = next();
             else if (a == "--sig") o.sig = next();
             else if (a == "--device") o.device = next();
             else if (a == "--inject") o.inject = next();
@@ -772,6 +1053,10 @@ int main(int argc, char** argv) {
             else if (a == "--out") o.out = next();
             else if (a == "--mem") o.mem = next();
             else if (a == "--regs") o.regs = next();
+            else if (a == "--strings") o.strings = next();
+            else if (a == "--symbols") o.symbols = next();
+            else if (a == "--asm") o.asm_text = next();
+            else if (a == "--fp") o.fp = next();
             else if (a == "--modules") o.modules = next();
             else if (a == "--format") o.format = next();
             else if (a == "--entry") o.entry = next();
@@ -783,6 +1068,29 @@ int main(int argc, char** argv) {
             }
         }
         return CommandRun(o);
+    }
+    if (cmd == "pull") {
+        PullOptions o;
+        for (int i = 2; i < argc; i++) {
+            const std::string a = argv[i];
+            auto next = [&]() -> std::string {
+                if (i + 1 >= argc) {
+                    Usage();
+                    exit(2);
+                }
+                return argv[++i];
+            };
+            if (a == "--package") o.package = next();
+            else if (a == "--dir") o.dir = next();
+            else if (a == "-o" || a == "--out") o.local = next();
+            else if (a == "--device") o.device = next();
+            else if (a == "--prefix") o.prefix = next();
+            else {
+                Usage();
+                return 2;
+            }
+        }
+        return CommandPull(o);
     }
     if (cmd == "show") return CommandShow(argc, argv);
     if (cmd == "export") return CommandExportDb(argc, argv);

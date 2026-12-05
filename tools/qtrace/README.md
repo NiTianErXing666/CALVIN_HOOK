@@ -1,8 +1,9 @@
 # qtrace — 基于 QBDI 的函数级 trace
 
-用 CALVIN_HOOK 的 inline hook 拦住目标函数（典型是 JNI native），把**每一次调用**交给 QBDI 执行，
-同时记录：逐条汇编、符号、寄存器变化、内存读写（含值）、BL 调用点参数、RET 返回寄存器、
-字符串/4 字节串识别，以及 JNI 参数（jstring 等）和返回值。输出 JSONL 或文本。
+用 CALVIN_HOOK 的 inline hook 拦住目标函数（典型是 JNI native），把**每一次调用**交给 QBDI 执行。
+默认只记三样：模块+偏移、逐条汇编、变化的寄存器。符号名（`trace.symbols`）、BL/RET 字符串探测
+（`trace.strings`）、内存读写（`trace.mem`）、浮点返回（`trace.fp`）都是显式开关，因为每一项都要
+额外回调或读内存。JNI 参数/返回值只在配了 `target.sig` 时记录。输出紧凑二进制（默认）、JSONL 或文本。
 
 与 sohook 的区别：sohook 是"加载前就改文件"，qtrace 是"运行期观测"。
 
@@ -54,12 +55,13 @@ adb shell am start -n com.qtrace.demo/.MainActivity
     --symbol Java_com_qtrace_demo_Detect_nativeCheckEnv \
     --sig "()Ljava/lang/String;"
 
-# 4. 等 1~2 秒（app 每秒调用一次；trace 每 flush_ms 落盘一次）
-adb shell "su -c 'cat /data/user/0/com.qtrace.demo/files/qtrace-*.bin'" > demo.bin
+# 4. 等 1~2 秒（app 每秒调用一次；trace 每 flush_ms 落盘一次），然后取回：
+#    每个被 trace 的线程一个文件，pull 逐个取，不会把多个文件拼在一起
+.build-host/qtrace pull --device <serial> --package com.qtrace.demo -o .
 
-# 5. 解码
-.build-host/qtrace show demo.bin          # 人类可读
-.build-host/qtrace show demo.bin --jsonl  # 交给 jq/脚本
+# 5. 解码（可一次给多个文件）
+.build-host/qtrace show qtrace-*.bin          # 人类可读
+.build-host/qtrace show qtrace-*.bin --jsonl  # 交给 jq/脚本
 ```
 
 实测输出（节选）：JNI 参数、`/proc/self/maps` 的 BL 字符串参数、strcmp 的
@@ -74,14 +76,24 @@ adb shell "su -c 'cat /data/user/0/com.qtrace.demo/files/qtrace-*.bin'" > demo.b
     --module libfoo.so --symbol Java_com_example_Foo_bar \
     --sig "(Ljava/lang/String;I)I" --launch
 # 复现被测行为后：
-adb pull /data/user/0/<pkg>/files/qtrace-<pid>-<tid>.bin
+.build-host/qtrace pull --device <serial> --package com.example.app -o .
 .build-host/qtrace show qtrace-*.bin
 ```
 
 `run` 会生成配置、push、通过 `hook-inject` 注入 `libqtrace.so`（ptrace + memfd，不需要 debuggable），
 `--entry`/`--arg` 可换注入入口和参数。trace 输出默认落在目标 app 自己的 `files/` 下
-（`/data/user/0/<pkg>/files/qtrace-%p-%t.jsonl`，CLI 会以 root 建目录并 chown），
+（`/data/user/0/<pkg>/files/qtrace-%p-%t.bin`，CLI 会以 root 建目录并 chown），
 也可以用 `--out` 指定；root 注入的 shell 进程可以直接写 `/data/local/tmp`。
+
+- `--offset OFF`：strip 过的 so 按模块内偏移 hook；`--addr ADDR`：绝对地址。
+- `--set key=value`（可重复）：任意配置键，如 `--set trace.max_insns=2000000 --set trace.scope=function`。
+- `--config-file F`：直接推一份手写配置（绝对地址、大预算这类生成器没有的写法）。
+
+  生成的和手写的配置都会先在主机上用设备端同一个解析器校验：键名或取值写错直接报错，
+  不会推到设备（在设备上这类错误只出现在 logcat 的 `config error` 里，hook 不会装上）。
+
+取回用 `qtrace pull`：`qtrace pull --package PKG [-o DIR]` 或 `--dir /data/user/0/<pkg>/files`，
+走 `adb exec-out`，二进制不被改写。
 
 ### JNI 自测
 
@@ -103,10 +115,12 @@ target.symbol  = Java_com_...     # 目标函数
 target.offset  = 0x10000          # 或：模块内偏移（strip 过的 so / VMP 解释器）
 target.sig     = (Ljava/lang/String;I)I   # Java 签名（驱动 JNI 解码；非 JNI 目标留空）
 trace.modules  = libc.so,libart.so        # 额外 instrument 的模块（默认只有目标模块）
-trace.regs     = changes|all|none
-trace.mem      = rw|w|r|none
-trace.strings  = on|off
-trace.fp       = on|off
+trace.regs     = changes|all|none         # 默认 changes
+trace.mem      = none|w|r|rw              # 默认 none（每次内存访问都要回调，最贵）
+trace.strings  = off|on                   # 默认 off：BL 参数/RET 值的字符串探测
+trace.symbols  = off|on                   # 默认 off：只写 模块+偏移；on 再查 ELF 符号表
+trace.asm      = on|off                   # 默认 on：反汇编文本（按 pc 缓存）
+trace.fp       = off|on                   # 默认 off：RET 记录里的 q0
 trace.max_insns = 500000
 trace.max_mem   = 200000
 trace.max_threads = 8             # 同时 trace 的线程数上限
@@ -115,7 +129,42 @@ trace.out      = /data/local/tmp/qtrace-%p-%t.bin
 trace.format   = bin|jsonl|text      # 默认 bin（紧凑二进制，最快、最小）
 trace.max_bytes = 0                   # 0=不限制（默认）；否则 1 MiB..5 GiB 全局预算
 trace.flush_ms = 1000                 # L1 缓冲最长滞留时间，0=只在写满/退出时落盘
+trace.scope = module                  # function：只插桩 [target, target+scope_bytes)
+trace.scope_bytes = 0x400             #   用来盯一个小分发函数，调用方其余代码原生执行
+trace.granularity = insn|block        # block：只在基本块入口回调，几亿条指令的调用也能追
+trace.repeat = 0                      # block 采样：每块最多记 N 次（0=每次）
+trace.always = 0x14734,0x14740,...    # block 采样：这些块每次都记（VM 调度/树节点）
+                                      # block + trace.mem：内存访问记 mem_pc，只随被记录的块
 ```
+
+默认组合只产出一条记录必需的东西：`模块+偏移`、反汇编、变化的寄存器。符号名、字符串探测、
+内存读写都是显式开关——`--set trace.symbols=on --set trace.strings=on --set trace.mem=rw`
+（或 `qtrace run --symbols on --strings on --mem rw`）。符号/反汇编按 pc 只做一次（16 K 直接映射
+缓存），记录本身按 64 KiB 窗口批量入 L1，不再每条记录 malloc、加锁或读时钟。
+
+`trace.max_insns`/`trace.max_mem` 按**线程累计**：达到后该线程写一条 `end reason=insn-limit`
+并停止 trace，之后该线程的调用原生执行。只想留前几次调用时用 `trace.max_bytes` 或 pull 得早一点。
+
+## 速度（Pixel 5，实测）
+
+`test/bench-device.sh` 用 `t_spin` 跑一个 400 万条原生指令的循环（500k 次迭代），
+端到端（QBDI 回调 → 记录 → 缓冲 → 落盘）：
+
+| 配置 | 耗时 | 轨迹大小 | 速率 |
+|---|---|---|---|
+| 旧版默认（mem=rw, strings=on） | 5.52 s | 164 MB | 0.72 M insn/s |
+| 新版同配置 | 2.62 s | 164 MB | 1.53 M insn/s |
+| 新版默认（mem=none, symbols=off） | 1.53 s | 135 MB | 2.61 M insn/s, 88 MB/s |
+| 新版默认 + block 粒度 | 0.30 s | 45 MB | 13.2 M insn/s |
+| 新版默认 + block + repeat=1 | 0.23 s | 400 B | 17.3 M insn/s |
+
+（`block` 的 insn/s 是覆盖到的执行指令数，轨迹只按块集合增长。）
+
+结论：**写出路径本身不是瓶颈**——主机上单线程记录路径 2.5–5.3 GB/s（`unit/bench_writer.cpp`，
+`unit/run.sh` 会跑）。设备上 1 GB/s 的逐指令轨迹做不到：QBDI 的 PRE/POST 回调本身约
+200–300 ns/指令，这条上限在回调里，与本工具的记录格式化无关（`trace.asm=off` 实测同速）。
+要覆盖上亿/十亿条指令的调用，用 `trace.granularity=block`（+ `trace.repeat`/`trace.always`）：
+每秒约 1,300 万条指令的执行覆盖，轨迹大小按基本块集合而不是指令数增长。
 
 ## 输出格式
 
@@ -127,8 +176,11 @@ qtrace show trace.bin            # 解码成人类可读
 qtrace show trace.bin --jsonl    # 转成 JSONL，jq/脚本直接抽
 ```
 
-记录类型：`meta / str / insn / mem / call / ret / jni / jniret / end / trunc`，
+记录类型：`meta / str / insn / mem / mem_pc / call / ret / jni / jniret / end / trunc / block`，
 布局见 `device/trace_format.h`（字段级注释）。`jsonl`/`text` 模式仍然可用。
+
+`block` 粒度下 `trace.mem != none` 时会额外写 `mem_pc` 记录（kind=11，`pc` 是发起访问的
+指令）；它只跟随被记录（未被 `trace.repeat` 采样掉）的块，所以体积由块集合决定。
 
 ### 写入路径（二级缓冲）
 
@@ -152,7 +204,7 @@ qtrace show trace.bin --jsonl    # 转成 JSONL，jq/脚本直接抽
 ## JSONL 记录示例
 
 ```json
-{"k":"meta","v":1,"pid":123,"tid":456,"module":"libfoo.so","target":"...","sig":"...","modules":""}
+{"k":"meta","v":2,"pid":123,"tid":456,"module":"libfoo.so","target":"...","sig":"...","modules":"","base":"0x7f00000000","tramp":"0x7f40000000","target_off":2920,"patch":1}
 {"k":"jni","n":1,"args":[{"i":2,"t":"L","v":"\"hello\""},{"i":3,"t":"I","v":"41"}]}
 {"k":"insn","n":1,"pc":"0x...","sym":"orig(t_add)+0x0","asm":"add w0, w1, w0","chg":{"x0":["0x14","0x2a"]}}
 {"k":"mem","n":3,"op":"r","addr":"0x...","sz":4,"val":"0x5"}
@@ -181,28 +233,40 @@ trace 可以交给 [xdec](https://github.com/zhuzhu-Top/xdec) 做反编译和反
 xdec 全量源码已 vendored 在 `tools/xdec/`，`bash tools/xdec/build.sh` 构建一次即可。
 
 ```bash
-# 1. 执行过的路径 -> xdec tracedb v6，直接反编译
-.build-host/qtrace export trace.bin -o engine/ [--image-base 0x...]
-xdec decompile libfoo.so 0x780 --engine engine/ -o traced.c
+# 一条命令：tracedb 引擎、反编译入口和它调用的模块内函数、带 IL 的 trace IR、VM handler
+python3 xdec/pipeline.py qtrace-*.bin --image libfoo.so -o out/
+```
 
-# 2. 汇编抽象化 IR + trace 数据流
-python3 xdec/qtrace_ir.py trace.bin --image libfoo.so --entry 0x780 \
-    --tracedb engine/ -o trace.ir.json
+`pipeline.py` 做的事（也可以分步跑）：
+
+```bash
+# 1. 执行过的路径 -> xdec tracedb v6；--calls 另写 engine.calls/：按模块内调用嵌套的 callgraph
+.build-host/qtrace export qtrace-*.bin -o engine/ --image libfoo.so --calls
+xdec decompile libfoo.so 0x780 --engine engine/ -o traced.c
+#    入口调用的模块内函数按偏移直接反编译，不用再按 offset 上设备抓一次：
+xdec decompile libfoo.so 0x10000 --engine engine.calls/ -o interp.c
+
+# 2. 汇编抽象化 IR + trace 数据流（入口默认取 trace 里记的偏移）
+python3 xdec/qtrace_ir.py qtrace-1.bin --image libfoo.so --tracedb engine/ -o trace.ir.json
 
 # 3. VMP：dispatcher/handler/字节码恢复，再走 xdec FunctionBuilder
 python3 xdec/vmp_handlers.py trace.ir.json -o handlers.json
 python3 xdec/lift_qvm.py --handlers handlers.json --ir trace.ir.json -o vm.c
 ```
 
-`xdec/README.md` 第 5 节有两组真实 VMP 实测：VMPacker 把 22 条 ARM64 指令变成
-505 B 字节码后，xdec 从 trace 还原出解释器的字节码解密、逆向 PC 解码、handler 表，
-并恢复 18 个 handler 函数；amice 的 LLVM 级 VMP 则还原成
-`while (true) { switch (op) { ... } }`（3,329 个 MBA 表达式仍在）。为此 tracer
-补了两点：入口捕获 `x9–x17`（VMPacker 的 token 在 x16），以及 `target.offset`
+`--calls` 利用了 xdec 按 `calleeTarget` 选覆盖这一点：导出函数只是一层包装时（VMP 加固的典型形态），
+trace 一次就能列出它调用的每个模块内函数的调用次数、嵌套深度和占执行量的比例，并逐个反编译。
+`pipeline.py` 据此判断入口是不是包装器，把解释器、handler 和被调函数的 IL 一并提升进 `trace.ir.json`。
+实测 VMPacker：`vmp_hash` 自己只执行 17 条，100% 的执行在 `0x10000`；从这一份 trace 反编译出的
+解释器与原先按 offset 抓第二次的结果逐字节一致，18 个 handler 各自反编译成独立函数。
+amice 的 LLVM 级 VMP 同理还原成 `while (true) { switch (op) { ... } }`（3,329 个 MBA 表达式仍在）。
+为此 tracer 补了两点：入口捕获 `x9–x17`（VMPacker 的 token 在 x16），以及 `target.offset`
 （strip 后的解释器入口）。
 
 - `export` 把每个 End 切出的调用写成 tracedb invocation，trampoline 里的指令映射回
   函数入口，条件分支的落空方向也写进 flow.row（否则 xdec 的 trace CFG 会丢块）。
+  `--image` 用来剔除 `trace.modules` 里其它模块执行的行（它们在目标 so 里没有偏移）。
+  截断或未知记录会告警（`--strict` 则失败）；`-o` 只覆盖自己的 engine 目录。
 - `qtrace_ir.py` 按模块偏移把执行指令与 `xdec observe --to ssa --engine` 的 IL
   对齐，输出每条指令的 `il/ssa/regs/mem/call/strings/taken_to`。
 - `vmp_handlers.py` 找间接跳转 dispatcher、其后的 handler entry、handler 效果摘要、
@@ -216,7 +280,7 @@ python3 xdec/lift_qvm.py --handlers handlers.json --ir trace.ir.json -o vm.c
 
 ## 设计要点
 
-- **状态注入**：入口 thunk 保存 `x0–x8 / x18 / x29 / x30 / sp / fpcr / fpsr / q0–q7`，
+- **状态注入**：入口 thunk 保存 `x0–x17 / x18 / x29 / x30 / sp / fpcr / fpsr / q0–q7`，
   最外层调用切到每线程 dispatch 栈，把现场注入 `GPRState`，`vm.run(trampoline, 真实 LR)`。
   被 trace 函数跑在自己的真实栈上，栈参数、ART 栈扫描、浮点返回值都保真。
 - **重入**：dispatcher 发现本线程 `depth>0` 时只复制现场并让 stub 恢复寄存器、`b trampoline`

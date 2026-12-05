@@ -530,27 +530,30 @@ handler 里用 `SOHOOK_ORIGINAL(name, type)` 调原函数、`SOHOOK_LOG` 打 log
 
 ## 十、运行期函数级 trace（qtrace）
 
-`tools/qtrace` 用本项目的 inline hook 拦住目标函数（典型是 JNI native），把每一次调用交给 **QBDI** 执行，记录逐条汇编、符号、寄存器变化、内存读写（含值）、BL 参数、RET 返回寄存器、字符串/4 字节串，以及 JNI 参数和返回值。完整文档见 `tools/qtrace/README.md`。
+`tools/qtrace` 用本项目的 inline hook 拦住目标函数（典型是 JNI native），把每一次调用交给 **QBDI** 执行，记录逐条汇编、模块+偏移（可选符号名）、寄存器变化，以及按开关打开的内存读写、BL 参数/RET 字符串和 JNI 参数/返回值。完整文档见 `tools/qtrace/README.md`。
 
 ```bash
 # QBDI 先构建一次（内含 LLVM）：QBDI/build-android，ndk 29
 bash tools/qtrace/build.sh
 
-# 注入真实 app，hook 它的 JNI 函数
+# 注入真实 app，hook 它的 JNI 函数（默认只记 模块+偏移/汇编/变化寄存器）
 tools/qtrace/.build-host/qtrace run --device <serial> --package com.example.app \
     --module libfoo.so --symbol Java_com_example_Foo_bar --sig "(Ljava/lang/String;I)I"
 
-# 复现行为后取回并解码
-adb shell "su -c 'cat /data/user/0/com.example.app/files/qtrace-*.bin'" > t.bin
-tools/qtrace/.build-host/qtrace show t.bin            # 人类可读
-tools/qtrace/.build-host/qtrace show t.bin --jsonl    # jq/脚本
+# 需要时再打开可选功能：--mem rw --strings on --symbols on
+# （等价于 --set trace.mem=rw 等；--asm off 可再省掉反汇编）
+
+# 复现行为后取回并解码（每线程一个文件，exec-out 取二进制）
+tools/qtrace/.build-host/qtrace pull --device <serial> --package com.example.app -o .
+tools/qtrace/.build-host/qtrace show qtrace-*.bin            # 人类可读
+tools/qtrace/.build-host/qtrace show qtrace-*.bin --jsonl    # jq/脚本
 ```
 
 入口 thunk 保存 `x0–x8/x18/x29/x30/sp/fpcr/fpsr/q0–q7`，最外层切每线程 dispatch 栈后把现场注入 `GPRState`，`vm.run(trampoline, 真实 LR)`——被 trace 函数跑在自己的真实栈上，栈参数和浮点返回值都保真；重入直接交回 QBDI ExecBroker，不嵌套 `vm.run`。只 instrument 目标模块 + trampoline，它调到的 libc/libart 原生执行。
 
-输出默认 QTRB 紧凑二进制（符号/汇编驻留，比 JSONL 小 3 倍以上），写入走二级缓冲：每线程 1 MiB L1 内存缓冲 → 全局 L2 队列 + 独立 flush 线程，trace 线程不碰磁盘；默认不限总大小，`trace.flush_ms`（1000ms）控制落盘间隔。字符串探测走 `process_vm_readv`，未映射页返回 EFAULT 而不是在回调里触发 SIGSEGV。
+输出默认 QTRB 紧凑二进制（符号/汇编驻留，比 JSONL 小 3 倍以上）。逐指令路径按 pc 缓存反汇编/符号，记录直接写 1 MiB 的 L1 缓冲（无逐条 malloc、加锁、读时钟），再由独立 flush 线程落盘。默认 `mem=none / strings=off / symbols=off`：Pixel 5 上 400 万条指令 1.51 s（2.65 M insn/s、89 MB/s；旧版默认同负载 5.52 s）。逐指令 1 GB/s 受 QBDI 回调上限（约 200–300 ns/指令）限制做不到，主机侧记录路径本身 2.5–5.3 GB/s；上亿条指令用 `trace.granularity=block`（约 1300 万条指令/秒，轨迹按块集合增长）。字符串探测走 `process_vm_readv`，未映射页返回 EFAULT 而不是在回调里触发 SIGSEGV。
 
-实机验证：`bash tools/qtrace/test/run-device.sh`（10 个原生目标 + 多线程 + bin 解码 + 预算截断 + 注入 settings 的 JNI selftest，39 项全绿）；真实 app demo 见 `tools/qtrace/test/app`（com.qtrace.demo 每秒做一次环境检测，trace 里能看到 `strcmp("magisk"/"frida"/"TracerPid:")`、`NewStringUTF` 和 `jniret`），样本在 `tools/qtrace/traces/`。
+实机验证：`bash tools/qtrace/test/run-device.sh`（10 个原生目标 + 多线程 + bin 解码 + pull 字节一致 + 预算截断 + 注入 settings 的 JNI selftest，45 项全绿）；吞吐用 `bash tools/qtrace/test/bench-device.sh`。真实 app demo 见 `tools/qtrace/test/app`（com.qtrace.demo 每秒做一次环境检测，trace 里能看到 `strcmp("magisk"/"frida"/"TracerPid:")`、`NewStringUTF` 和 `jniret`），样本在 `tools/qtrace/traces/`。
 
 trace 还能接到 [xdec](https://github.com/zhuzhu-Top/xdec)（全量源码 vendored 在 `tools/xdec/`，`bash tools/xdec/build.sh` 构建）：`qtrace export` 生成 tracedb v6（`xdec decompile --engine` 只反编译实际走过的路径），`tools/qtrace/xdec/` 里的脚本把执行指令与 xdec 的 SSA IL 按 PC 对齐、附带寄存器/内存/调用数据流，并从 trace 恢复 VM 的 dispatcher、handler、字节码与执行序列，最后用 `xdec::il::FunctionBuilder` 提升成虚拟 IL、`decompile_from_il` 出 C、`il::Interpreter` 位精确校验。`bash tools/qtrace/xdec/demo-qvm.sh` 用内置的直接线程化 VM 样本离线复现整条链路。
 

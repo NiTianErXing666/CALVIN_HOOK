@@ -123,6 +123,7 @@ struct Batch {
     std::vector<uint8_t> data;
     std::atomic<int>* pending = nullptr;
     std::condition_variable* done = nullptr;
+    std::mutex* done_mutex = nullptr;  // pairs with `done`: no lost wakeup
 };
 
 struct FlushState {
@@ -158,7 +159,14 @@ void FlushLoop() {
             fflush(b.fp);  // checkpoint: a crash loses at most the L1 tail
         }
         if (b.pending != nullptr) {
-            if (b.pending->fetch_sub(1) == 1 && b.done != nullptr) b.done->notify_all();
+            if (b.pending->fetch_sub(1) == 1 && b.done != nullptr) {
+                // Publish the new count under the waiter's mutex, or a notify
+                // racing the predicate check is lost and Flush() waits forever.
+                if (b.done_mutex != nullptr) {
+                    std::lock_guard<std::mutex> lock(*b.done_mutex);
+                }
+                b.done->notify_all();
+            }
         }
     }
 }
@@ -237,42 +245,75 @@ uint64_t TraceBytesUsed() { return g_budget_used.load(std::memory_order_relaxed)
 
 bool TraceBudgetExhausted() { return g_budget_full.load(std::memory_order_relaxed); }
 
-bool Writer::Emit(std::vector<uint8_t>* rec) {
-    if (fp_ == nullptr || failed_ || rec == nullptr || rec->empty()) return false;
-    std::lock_guard<std::mutex> lock(emit_mutex_);
-    const uint64_t need = rec->size();
+// One lock acquisition covers kWindowBytes of records. The trace thread is
+// the only producer; the lock only excludes an external Flush()/destructor,
+// which is rare. FlushBuffer() therefore requires the lock to be held.
+constexpr size_t kWindowBytes = 64 * 1024;
+
+bool Writer::Begin(size_t n) {
+    if (fp_ == nullptr || failed_ || n == 0) return false;
+    if (!in_window_) {
+        emit_mutex_.lock();
+        in_window_ = true;
+        window_end_ = buf_.size() + kWindowBytes;
+    }
     const uint64_t max = g_budget_max.load(std::memory_order_relaxed);
     if (max != UINT64_MAX) {
         uint64_t cur = g_budget_used.load(std::memory_order_relaxed);
         for (;;) {
-            if (cur + need > max) {
-                bool expected = false;
-                if (g_budget_full.compare_exchange_strong(expected, true)) {
+            if (cur + n > max) {
+                if (!g_budget_full.exchange(true, std::memory_order_relaxed)) {
                     // Marker for the offline reader, appended in order.
-                    std::vector<uint8_t> t;
-                    PutU8(&t, trace::kTrunc);
-                    PutU64(&t, cur);
-                    buf_.insert(buf_.end(), t.begin(), t.end());
-                    FlushBuffer();
+                    const size_t at = buf_.size();
+                    buf_.resize(at + 9);
+                    uint8_t* q = buf_.data() + at;
+                    q[0] = trace::kTrunc;
+                    std::memcpy(q + 1, &cur, 8);
                 }
+                End();
                 return false;
             }
-            if (g_budget_used.compare_exchange_weak(cur, cur + need,
+            if (g_budget_used.compare_exchange_weak(cur, cur + n,
                                                     std::memory_order_relaxed)) {
                 break;
             }
         }
     }
-    buf_.insert(buf_.end(), rec->begin(), rec->end());
-    bool due = buf_.size() >= kL1Bytes;
-    if (!due && flush_ms_ != 0) {
+    return true;
+}
+
+uint8_t* Writer::Slot(size_t n) {
+    const size_t at = buf_.size();
+    buf_.resize(at + n);
+    return buf_.data() + at;
+}
+
+void Writer::End() {
+    if (!in_window_) return;
+    const size_t size = buf_.size();
+    bool due = size >= kL1Bytes;
+    // clock_gettime is far too expensive to call per record; checking it
+    // every 256 records still bounds a flush to a few hundred records.
+    if (!due && flush_ms_ != 0 && ((++tick_ & 0xFFu) == 0)) {
         const uint64_t now = NowMs();
         if (now - last_flush_ms_ >= flush_ms_) {
             due = true;
             last_flush_ms_ = now;
         }
     }
-    if (due) FlushBuffer();
+    if (due) FlushBuffer();  // moves buf_ out from under the window
+    if (due || size >= window_end_) {
+        emit_mutex_.unlock();
+        in_window_ = false;
+    }
+}
+
+bool Writer::Emit(std::vector<uint8_t>* rec) {
+    if (rec == nullptr || rec->empty()) return false;
+    const size_t n = rec->size();
+    if (!Begin(n)) return false;
+    std::memcpy(Slot(n), rec->data(), n);
+    End();
     return true;
 }
 
@@ -292,6 +333,7 @@ void Writer::FlushBuffer() {
     b.data = std::move(buf_);
     b.pending = &pending_;
     b.done = &done_cv_;
+    b.done_mutex = &done_mutex_;
     {
         std::lock_guard<std::mutex> lock(FS().queue_mutex);
         FS().queue.push_back(std::move(b));
@@ -320,35 +362,128 @@ uint32_t Writer::Intern(const char* s) {
 
 void Writer::BinInsn(uint64_t n, uint64_t pc, uint32_t sym_id, uint32_t asm_id,
                      const RegChange* chg, size_t nchg, uint8_t flags) {
-    std::vector<uint8_t> rec;
-    rec.reserve(22 + nchg * 17);
-    PutU8(&rec, trace::kInsn);
-    PutU32(&rec, static_cast<uint32_t>(n));
-    PutU64(&rec, pc);
-    PutU32(&rec, sym_id);
-    PutU32(&rec, asm_id);
-    PutU8(&rec, static_cast<uint8_t>(nchg > 32 ? 32 : nchg));
-    for (size_t i = 0; i < nchg && i < 32; i++) {
-        PutU8(&rec, static_cast<uint8_t>(chg[i].reg));
-        PutU64(&rec, chg[i].before);
-        PutU64(&rec, chg[i].after);
+    const size_t count = nchg > 32 ? 32 : nchg;
+    const size_t len = 23 + count * 17;
+    if (!Begin(len)) return;
+    uint8_t* p = Slot(len);
+    *p++ = trace::kInsn;
+    std::memcpy(p, &n, 4);  // n is a u32 in the record
+    p += 4;
+    std::memcpy(p, &pc, 8);
+    p += 8;
+    std::memcpy(p, &sym_id, 4);
+    p += 4;
+    std::memcpy(p, &asm_id, 4);
+    p += 4;
+    *p++ = static_cast<uint8_t>(count);
+    for (size_t i = 0; i < count; i++) {
+        *p++ = static_cast<uint8_t>(chg[i].reg);
+        std::memcpy(p, &chg[i].before, 8);
+        p += 8;
+        std::memcpy(p, &chg[i].after, 8);
+        p += 8;
     }
-    PutU8(&rec, flags);
-    Emit(&rec);
+    *p = flags;
+    End();
+}
+
+void Writer::Block(uint64_t n, uint64_t pc, uint64_t end, const RegChange* chg, size_t nchg) {
+    if (fp_ == nullptr) return;
+    if (format_ == OutFormat::Bin) {
+        BinBlock(n, pc, end, chg, nchg);
+        return;
+    }
+    if (format_ == OutFormat::Jsonl) {
+        std::string l;
+        l.reserve(128 + nchg * 48);
+        l += "{\"k\":\"block\"";
+        AppendNum(&l, "n", n);
+        l += ",\"pc\":\"";
+        l += Hex64(pc);
+        l += "\",\"end\":\"";
+        l += Hex64(end);
+        l += '"';
+        if (nchg > 0 && chg != nullptr) {
+            l += ",\"chg\":{";
+            for (size_t i = 0; i < nchg; ++i) {
+                if (i != 0) l += ',';
+                l += '"';
+                l += RegKey(chg[i].reg);
+                l += "\":[\"";
+                l += Hex64(chg[i].before);
+                l += "\",\"";
+                l += Hex64(chg[i].after);
+                l += "\"]";
+            }
+            l += '}';
+        }
+        l += "}\n";
+        Line("%s", l.c_str());
+    }
+}
+
+void Writer::BinBlock(uint64_t n, uint64_t pc, uint64_t end, const RegChange* chg, size_t nchg) {
+    const size_t count = nchg > 32 ? 32 : nchg;
+    const size_t len = 22 + count * 17;
+    if (!Begin(len)) return;
+    uint8_t* p = Slot(len);
+    *p++ = trace::kBlock;
+    std::memcpy(p, &n, 4);
+    p += 4;
+    std::memcpy(p, &pc, 8);
+    p += 8;
+    std::memcpy(p, &end, 8);
+    p += 8;
+    *p++ = static_cast<uint8_t>(count);
+    for (size_t i = 0; i < count; i++) {
+        *p++ = static_cast<uint8_t>(chg[i].reg);
+        std::memcpy(p, &chg[i].before, 8);
+        p += 8;
+        std::memcpy(p, &chg[i].after, 8);
+        p += 8;
+    }
+    End();
 }
 
 void Writer::BinMem(uint64_t n, const MemAccRec& m) {
-    std::vector<uint8_t> rec;
-    rec.reserve(32);
-    PutU8(&rec, trace::kMem);
-    PutU32(&rec, static_cast<uint32_t>(n));
-    PutU8(&rec, m.write ? 1 : 0);
-    PutU64(&rec, m.addr);
-    PutU32(&rec, m.size);
-    PutU8(&rec, m.has_value ? 1 : 0);
-    PutU64(&rec, m.value);
-    PutStr(&rec, m.has_text ? m.text : nullptr);
-    Emit(&rec);
+    const size_t text_len = m.has_text ? std::strlen(m.text) : 0;
+    const uint16_t tl = static_cast<uint16_t>(text_len > 0xFFFF ? 0xFFFF : text_len);
+    const size_t len = 29 + tl;
+    if (!Begin(len)) return;
+    uint8_t* p = Slot(len);
+    *p++ = trace::kMem;
+    std::memcpy(p, &n, 4);
+    p += 4;
+    *p++ = m.write ? 1 : 0;
+    std::memcpy(p, &m.addr, 8);
+    p += 8;
+    std::memcpy(p, &m.size, 4);
+    p += 4;
+    *p++ = m.has_value ? 1 : 0;
+    std::memcpy(p, &m.value, 8);
+    p += 8;
+    std::memcpy(p, &tl, 2);
+    p += 2;
+    if (tl != 0) std::memcpy(p, m.text, tl);
+    End();
+}
+
+void Writer::BinMemPc(uint64_t pc, const MemAccRec& m) {
+    const size_t len = 31;
+    if (!Begin(len)) return;
+    uint8_t* p = Slot(len);
+    *p++ = trace::kMemPc;
+    std::memcpy(p, &pc, 8);
+    p += 8;
+    *p++ = m.write ? 1 : 0;
+    std::memcpy(p, &m.addr, 8);
+    p += 8;
+    std::memcpy(p, &m.size, 4);
+    p += 4;
+    *p++ = m.has_value ? 1 : 0;
+    std::memcpy(p, &m.value, 8);
+    p += 8;
+    End();
 }
 
 void Writer::BinCall(uint64_t n, uint64_t pc, uint64_t target, uint32_t sym_id,
@@ -594,6 +729,12 @@ void Writer::Insn(uint64_t n, uint64_t pc, const char* sym,
     }
 }
 
+void Writer::InsnCached(uint64_t n, uint64_t pc, uint32_t sym_id, uint32_t asm_id,
+                        const RegChange* chg, size_t nchg, uint8_t flags) {
+    if (fp_ == nullptr || format_ != OutFormat::Bin) return;
+    BinInsn(n, pc, sym_id, asm_id, chg, nchg, flags);
+}
+
 void Writer::Mem(uint64_t n, const MemAccRec& m) {
     if (fp_ == nullptr) return;
     if (format_ == OutFormat::Bin) {
@@ -628,6 +769,40 @@ void Writer::Mem(uint64_t n, const MemAccRec& m) {
             EscapeAppend(&l, m.text);
             l += '"';
         }
+        l += '\n';
+        Line("%s", l.c_str());
+    }
+}
+
+void Writer::MemPc(uint64_t pc, const MemAccRec& m) {
+    if (fp_ == nullptr) return;
+    if (format_ == OutFormat::Bin) {
+        BinMemPc(pc, m);
+        return;
+    }
+    if (format_ == OutFormat::Jsonl) {
+        std::string l;
+        l.reserve(160);
+        l += "{\"k\":\"mem_pc\",\"pc\":\"";
+        l += Hex64(pc);
+        l += "\",\"op\":\"";
+        l += m.write ? 'w' : 'r';
+        l += "\",\"addr\":\"";
+        l += Hex64(m.addr);
+        l += '"';
+        AppendNum(&l, "sz", m.size);
+        if (m.has_value) {
+            l += ",\"val\":\"";
+            l += Hex64(m.value);
+            l += '"';
+        }
+        l += "}\n";
+        Line("%s", l.c_str());
+    } else {
+        std::string l = TidPrefix(tid_);
+        l += "mem_pc " + Hex64(pc) + " " + (m.write ? "w" : "r") + " " +
+             Hex64(m.addr) + " sz=" + std::to_string(m.size);
+        if (m.has_value) l += " val=" + Hex64(m.value);
         l += '\n';
         Line("%s", l.c_str());
     }
@@ -833,7 +1008,7 @@ void Writer::End(const char* reason, uint64_t insns, uint64_t ret,
 
 void Writer::Flush() {
     if (fp_ == nullptr) return;
-    std::lock_guard<std::mutex> lock(emit_mutex_);
+    std::lock_guard<std::recursive_mutex> lock(emit_mutex_);
     FlushBuffer();
     if (pending_.load(std::memory_order_relaxed) != 0) {
         std::unique_lock<std::mutex> lock(done_mutex_);

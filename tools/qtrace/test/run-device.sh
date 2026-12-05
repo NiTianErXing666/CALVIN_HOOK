@@ -123,6 +123,86 @@ if [ "${bsize:-0}" -gt 1000 ] && [ "${bsize:-0}" -lt 400000 ]; then ok "bin: siz
 check "bin: insn records" '"k":"insn"' /tmp/qtrace-demo.jsonl
 check "bin: return value" '"ret":"0x66"' /tmp/qtrace-demo.jsonl
 
+# The META module_base must be the load bias, so target_off equals the ELF
+# vaddr of t_bigframe. With p_align 0x4000 the R and RX segments share file
+# page 0; attributing the RX mapping to the first segment shifts base by one
+# page and every tracedb row offset with it.
+off_hex=$(.build-host/qtrace show /tmp/qtrace-demo.bin 2>/dev/null |
+          sed -n 's/.* off=\(0x[0-9a-f]*\).*/\1/p' | head -1)
+sym_hex=$(nm -D --defined-only .build-test/libqtarget.so 2>/dev/null |
+          awk '$3 == "t_bigframe" { print "0x" $1 }')
+if [ -n "$off_hex" ] && [ -n "$sym_hex" ] &&
+   [ "$((off_hex))" -eq "$((sym_hex))" ]; then
+    ok "bin: target offset $off_hex is the ELF vaddr"
+else
+    bad "bin: target offset $off_hex != ELF vaddr $sym_hex"
+fi
+
+echo "== pull (exec-out, byte-identical) =="
+rm -rf /tmp/qtrace-pull
+mkdir -p /tmp/qtrace-pull
+if .build-host/qtrace pull ${serial:+--device "$serial"} --dir /data/local/tmp \
+        --prefix qtrace-demo -o /tmp/qtrace-pull >/tmp/qtrace-pull.log 2>&1; then
+    if cmp -s /tmp/qtrace-pull/qtrace-demo.bin /tmp/qtrace-demo.bin; then
+        ok "pull: fetched trace is byte-identical"
+    else
+        bad "pull: fetched trace differs from the device copy"
+    fi
+else
+    bad "pull: command failed"
+    sed 's/^/    /' /tmp/qtrace-pull.log
+fi
+
+echo "== block granularity + memory (mem_pc) =="
+cat > /tmp/qtrace-blockmem.cfg <<EOF
+target.module = libqtarget.so
+target.symbol = vm_run
+target.sig =
+trace.granularity = block
+trace.mem = rw
+trace.repeat = 1
+trace.regs = none
+trace.strings = off
+trace.format = bin
+trace.out = /data/local/tmp/qtrace-blockmem.bin
+trace.max_insns = 200000
+EOF
+adb_ push /tmp/qtrace-blockmem.cfg /data/local/tmp/qtrace.cfg >/dev/null
+adb_ shell "rm -f /data/local/tmp/qtrace-blockmem.bin"
+PROBE_OUT=$(adb_ shell "cd /data/local/tmp && ./qprobe /data/local/tmp/libqtarget.so /data/local/tmp/libqtrace.so /data/local/tmp/qtrace.cfg vm; echo rc=\$?")
+probe_ok "blockmem" "vm="
+adb_ shell "cat /data/local/tmp/qtrace-blockmem.bin" > /tmp/qtrace-blockmem.bin 2>/dev/null
+if [ -s /tmp/qtrace-blockmem.bin ]; then
+    .build-host/qtrace show /tmp/qtrace-blockmem.bin --jsonl > /tmp/qtrace-blockmem.jsonl
+    check "blockmem: block records" '"k":"block"' /tmp/qtrace-blockmem.jsonl
+    check "blockmem: mem_pc records" '"k":"mem_pc"' /tmp/qtrace-blockmem.jsonl
+    if command -v python3 >/dev/null 2>&1; then
+        memn=$(python3 - /tmp/qtrace-blockmem.jsonl 2>/tmp/qtrace-blockmem.err <<'PY'
+import json, sys
+recs = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
+blocks = [(int(r["pc"], 16), int(r["end"], 16))
+          for r in recs if r.get("k") == "block"]
+mems = [r for r in recs if r.get("k") == "mem_pc"]
+assert mems, "no mem_pc record"
+outside = [m["pc"] for m in mems
+           if not any(a <= int(m["pc"], 16) < b for a, b in blocks)]
+assert not outside, "mem_pc outside every recorded block: %s" % outside[:3]
+meta = next(r for r in recs if r.get("k") == "meta")
+base, tramp = int(meta["base"], 16), int(meta["tramp"], 16)
+foreign = [m["pc"] for m in mems
+           if not (int(m["pc"], 16) >= base or tramp <= int(m["pc"], 16) < tramp + 64)]
+assert not foreign, "mem_pc outside the instrumented module: %s" % foreign[:3]
+print(len(mems))
+PY
+        ) && ok "blockmem: $memn mem_pc records all inside instrumented blocks" \
+           || { bad "blockmem: mem_pc pc range check"; sed 's/^/    /' /tmp/qtrace-blockmem.err; }
+    else
+        bad "blockmem: python3 missing, cannot check the pc ranges"
+    fi
+else
+    bad "blockmem (no trace)"
+fi
+
 echo "== budget (max_bytes = 1 MiB) =="
 cat > /tmp/qtrace-budget.cfg <<EOF
 target.module = libqtarget.so
@@ -155,13 +235,16 @@ if [ "${nfiles:-0}" -ge 2 ]; then ok "mt: per-thread trace files ($nfiles)"; els
 
 echo "== jni (com.android.settings) =="
 pkg=com.android.settings
-inject=/data/local/tmp/hook-inject
+inject=../../app/src/main/cpp/injector/.build/hook-inject
 out=/data/user/0/$pkg/cache/qtrace-dev.bin
-adb_ push "$inject" /data/local/tmp/hook-inject >/dev/null 2>&1 || true
+if [ ! -x "$inject" ]; then
+    bad "jni: $inject is missing (build the injector first)"
+else
+adb_ push "$inject" /data/local/tmp/hook-inject >/dev/null || bad "jni: cannot push the injector"
 adb_ shell "su -c 'am force-stop $pkg'" >/dev/null 2>&1
 adb_ shell "su -c 'rm -f $out'" >/dev/null 2>&1
 adb_ shell "logcat -c"
-adb_ shell "su -c '$inject -f $pkg -w 8 -l /data/local/tmp/libqtrace.so -e qtrace_jni_selftest -A $out'" >/tmp/qtrace-inject.log 2>&1
+adb_ shell "su -c '/data/local/tmp/hook-inject -f $pkg -w 8 -l /data/local/tmp/libqtrace.so -e qtrace_jni_selftest -A $out'" >/tmp/qtrace-inject.log 2>&1
 if adb_ logcat -d -s qtrace 2>/dev/null | grep -q "probe returned 51"; then
     ok "jni: probe returned 51"
 else
@@ -177,6 +260,7 @@ if [ -s /tmp/qtrace-jni.jsonl ]; then
 else
     bad "jni (no trace; inject log follows)"
     sed 's/^/    /' /tmp/qtrace-inject.log
+fi
 fi
 
 echo

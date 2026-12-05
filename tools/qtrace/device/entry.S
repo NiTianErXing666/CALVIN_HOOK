@@ -20,7 +20,7 @@ qtrace_entry_common:
     // The per-target thunk pushed an 80-byte frame with the caller's
     // x9..x17 (it needs x9/x10 for desc/entry itself). Save the rest of the
     // entry state below it, then recover those registers into the context.
-    sub     sp, sp, #352
+    sub     sp, sp, #432
     stp     q0, q1, [sp, #0]
     stp     q2, q3, [sp, #32]
     stp     q4, q5, [sp, #64]
@@ -31,25 +31,30 @@ qtrace_entry_common:
     stp     x6, x7, [sp, #176]
     str     x8, [sp, #192]
     str     x18, [sp, #200]
+    stp     x19, x20, [sp, #344]
+    stp     x21, x22, [sp, #360]
+    stp     x23, x24, [sp, #376]
+    stp     x25, x26, [sp, #392]
+    stp     x27, x28, [sp, #408]
     str     x9, [sp, #264]           // TargetDesc* (thunk clobbered x9)
     stp     x29, x30, [sp, #208]
-    add     x10, sp, #432            // caller sp = ctx + 352 + 80
+    add     x10, sp, #512            // caller sp = ctx + 432 + 80
     str     x10, [sp, #224]
     mrs     x10, fpcr
     str     x10, [sp, #232]
     mrs     x10, fpsr
     str     x10, [sp, #240]
 
-    // Recover the caller's x9..x17 from the thunk's frame (ctx + 352).
-    ldr     x10, [sp, #352]
+    // Recover the caller's x9..x17 from the thunk's frame (ctx + 432).
+    ldr     x10, [sp, #432]
     str     x10, [sp, #272]
-    ldp     x10, x11, [sp, #360]
+    ldp     x10, x11, [sp, #440]
     stp     x10, x11, [sp, #280]
-    ldp     x10, x11, [sp, #376]
+    ldp     x10, x11, [sp, #456]
     stp     x10, x11, [sp, #296]
-    ldp     x10, x11, [sp, #392]
+    ldp     x10, x11, [sp, #472]
     stp     x10, x11, [sp, #312]
-    ldp     x10, x11, [sp, #408]
+    ldp     x10, x11, [sp, #488]
     stp     x10, x11, [sp, #328]
 
     // Ask for the dispatch stack top (0 means "already inside a dispatch, stay
@@ -77,11 +82,20 @@ qtrace_entry_common:
     ldp     x0, x1, [x9, #128]
     ldp     q0, q1, [x9, #0]
     ldp     q2, q3, [x9, #32]
+    // d8-d15 are callee-saved too: the run leaves QBDI's own values in
+    // them, so hand the caller back the ones it had at entry.
+    ldp     q4, q5, [x9, #64]
+    ldp     q6, q7, [x9, #96]
     ldr     x16, [x9, #320]
     ldr     x17, [x9, #328]
     ldp     x14, x15, [x9, #312]
     ldp     x12, x13, [x9, #296]
     ldp     x10, x11, [x9, #280]
+    ldp     x19, x20, [x9, #344]
+    ldp     x21, x22, [x9, #360]
+    ldp     x23, x24, [x9, #376]
+    ldp     x25, x26, [x9, #392]
+    ldp     x27, x28, [x9, #408]
     mov     x30, x9
     ldr     x9, [x30, #272]
     ldr     x30, [x30, #216]
@@ -110,6 +124,11 @@ qtrace_entry_common:
     ldp     x14, x15, [x9, #312]
     ldp     x12, x13, [x9, #296]
     ldp     x10, x11, [x9, #280]
+    ldp     x19, x20, [x9, #344]
+    ldp     x21, x22, [x9, #360]
+    ldp     x23, x24, [x9, #376]
+    ldp     x25, x26, [x9, #392]
+    ldp     x27, x28, [x9, #408]
     ldr     x9, [x9, #256]           // original trampoline
     br      x9
 

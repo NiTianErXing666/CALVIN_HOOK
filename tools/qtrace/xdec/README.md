@@ -1,6 +1,6 @@
 # qtrace × xdec — trace IR 与 VMP 反虚拟化
 
-qtrace 记录**实际执行**的指令、寄存器变化、内存读写值与调用参数；[xdec](../../../xdec)
+qtrace 记录**实际执行**的指令、寄存器变化、内存读写值与调用参数；[xdec](../../xdec)
 把这些 PC 提升成带类型的 SSA IL，并提供反虚拟化（VMP）流水线。本目录是两者的桥：
 
 ```
@@ -29,11 +29,28 @@ export XDEC_BIN=$PWD/tools/xdec/build/bin/xdec   # 可选，脚本默认就用�
 
 需要 CMake ≥ 3.22、Ninja、C++20 编译器和 pybind11（`pip install pybind11`）。
 
+## 0. 一条命令
+
+```bash
+python3 pipeline.py trace.bin... --image libfoo.so -o out/
+```
+
+依次做四件事，下面各节是它的分步形式：
+
+1. `qtrace export --calls` → `out/engine/`（tracedb）和 `out/engine.calls/`（嵌套 callgraph）；
+2. 反编译入口 `out/fn-<entry>.c`，再反编译占执行量大头的模块内被调函数 `out/fn-<offset>.c`；
+   入口自己只执行几条、其余都在某个被调函数里时，直接报告“入口是包装器”；
+3. `out/trace.ir.json`：在占大头的那个函数处提升 IL（解释器、handler、被调函数一并提升）；
+4. `out/handlers.json`：dispatcher / handler / 字节码 / 执行序列。
+
+大 trace 只标注前几次调用（`--max-invocations`，默认 4）；`--no-ir` 只做引擎和反编译。
+
 ## 1. tracedb：让 xdec 反编译“实际走过的路径”
 
 ```bash
-qtrace export trace.bin -o engine/ [--image-base 0x...]
+qtrace export trace.bin -o engine/ --image libfoo.so --calls
 xdec decompile libfoo.so 0x780 --engine engine/ -o traced.c
+xdec decompile libfoo.so 0x10000 --engine engine.calls/ -o interp.c   # 入口调用的模块内函数
 ```
 
 `qtrace export` 生成 xdec 的 tracedb v6 引擎目录：
@@ -58,6 +75,12 @@ engine/threads/thr_%08d/segments/seg_00000000/{trace.row,callgraph.row,flow.row}
   `target = pc+4`）。xdec 在 trace 模式下用 observed successors 重建 CFG，
   落空边缺失会让后续基本块变成空块（实测踩过）。
 - 多线程 trace 文件各自成为一个 thread；xdec 会合并匹配的 invocation。
+- **`--calls`**：另写 `engine.calls/`，callgraph 按模块内调用嵌套（`parentCallId`，
+  `bl` 帧从调用点行起、`blr` 帧从被调函数第一行起，控制回到 `callsite+4` 时闭合）。
+  xdec 用 `calleeTarget` 选覆盖，所以入口调用的每个模块内函数都能按偏移反编译——
+  导出函数只是 VMP 包装器时，不必再按 offset 上设备抓第二次。`callees.json` 列出
+  各被调函数的调用次数、执行行数、嵌套深度和调用方。不带 `--calls` 时 flat engine 逐字节不变。
+- **`--image`**：按 ELF 的 PT_LOAD 范围剔除 `trace.modules` 里其它模块执行的行。
 
 结果：`xdec decompile --engine` 只提升执行过的路径，未执行的分支留空，VMP 的
 dispatcher 间接跳转由 trace 直接解析。
@@ -65,7 +88,9 @@ dispatcher 间接跳转由 trace 直接解析。
 ## 2. trace.ir.json：汇编抽象化 IR + 数据流
 
 ```bash
-python3 qtrace_ir.py trace.bin --image libfoo.so --entry 0x780 -o trace.ir.json
+python3 qtrace_ir.py trace.bin --image libfoo.so -o trace.ir.json
+# --entry 默认取 trace META 里的偏移；--also 0x12228,0x12264 再提升 handler 等函数的 IL；
+# --max-invocations N 只标注前 N 次调用（热函数的大 trace）。
 ```
 
 对同一份 trace：
@@ -96,15 +121,68 @@ python3 vmp_handlers.py trace.ir.json -o handlers.json
 python3 lift_qvm.py --handlers handlers.json --ir trace.ir.json -o vm.c
 ```
 
-`vmp_handlers.py`：
+`vmp_handlers.py` 认三种派发形态：
 
-- **dispatcher**：以 `br/braa/brab/brx` 结尾的块。直接线程化 VM 每个 handler
-  尾部都有一份 dispatch，比较链/跳表 VM 也能识别；
-- **handler entry**：dispatcher 的实测后继块；每个 invocation 里按执行顺序记录
-  `execution_sequences`；
+- **`br/braa/brab/brx` 跳表/直接线程化**：以间接跳转结尾的块；`.plt` 里的
+  `br x17` thunk 会被识别成 `trampolines[]` 而不是 dispatcher（否则每个 PLT 条目
+  都成了"dispatcher"）；
+- **比较树**（`state-machine` VM 常见，DroidGuard 就是）：`mov/movk` 组常数 →
+  `cmp wKey, wN` → `b.le/b.gt` 的二分子树，叶子 `b.eq/b.ne` 直接分支到 handler。
+  判据：join（分支入度 ≥3、纯搬运的块）+ 以它写 key 寄存器者为 root，闭包出整棵树，
+  再从镜像静态补齐没执行到的节点/叶子；token 取叶子比较的常数（`movk` 的 `lsl #16`
+  也算进去，块粒度下 mov 落在前一块里时按镜像往回找）；
+- **`blr` 函数指针表**：目标变化的间接调用也算（`call_dispatchers`）。
+
+其它输出：
+
+- **handler entry**：dispatcher/tree 的后继块；每个 invocation 里按执行顺序记录
+  `execution_sequences`（每条带 handler / leaf / token）；
 - **handler 摘要**：执行的 pc 集合、写过的寄存器、内存读写的宽度/值、调用；
 - **observed_code**：所有 1 字节读里最长的一段连续地址——解释器取指读出的
   字节码本体（含操作数）。
+
+### block 粒度 + 采样
+
+几亿条指令的调用（DroidGuard 的 init 就是 9,000 万条）逐指令 trace 不现实。
+设备侧把 `trace.granularity = block`：QBDI 只在**基本块入口**回调，一条记录
+=`[pc,end)` + 相对上次记录的寄存器变化；指令从镜像里读。
+
+再配两个采样键，把体积压到"不同块数 + 想要的调度流"：
+
+```
+trace.granularity = block
+trace.repeat = 48          # 每个块最多记 48 次（0 = 每块都记）
+trace.always = 0x14734,0x14740,0x14744,0x14754,...   # 这些块每次都记
+```
+
+`trace.always` 一般是比较树的节点/叶/join 和 handler entry：这样**整条调度序列**
+完整落盘，而 handler 体只留前 48 次。注意 always 的粒度是"块起点"——树 join 若常被
+fallthrough 顺路穿过（没有成为块起点），要把"包含它的块起点"也列上。
+`pipeline.py --sample-blocks N` 则控制 **export** 时每个块展开成指令行的次数
+（覆盖率与 CFG 只需要每块每边一次）。
+
+块粒度也能带内存访问：`trace.mem = r|w|rw` 时设备写 `mem_pc`（kind=11，
+`pc`+`op`+`addr`+`size`+`value`），只登记**被记录的块**里的访问；`qtrace_ir.py`
+把它们挂到 `pcs[pc].mem` 上（同一条指令在同一块只执行一次，所以不会膨胀）。
+
+实测（DroidGuard pia_attest init，Pixel 5）：90,470,794 条 guest 指令、
+13,641,017 次块进入，trace 197.9 MB，QBDI 跑完约 15 s（3-4 倍实时 ≈ 6M instr/s）。
+
+### DroidGuard（真机，2026-12-05）
+
+`re/dgdev/xdec_init/` 有完整产物。要点：
+
+| | 外层树（`w10`） | 内层树（`w21`） |
+|---|---|---|
+| 静态规模 | 9 节点 / 8 叶 / 9 entry / 4 token | 482 节点 / 355 叶 / **357 entry / 353 token** |
+| init 内调度 | 79,225 | 312,300 |
+| ss 内调度 | 406 | 1,320 |
+
+- init 一共 **391,525 次调度**，带 token 的 296,152 次、**259 个不同 token**
+  （ss 只有 137 个，125 个与 init 重叠）；触及 **290 个 handler**（内层树 261/357）。
+- 另有 10 个 `br xN` 状态机（`0xe63c`、`0x34b40`…）只在 init 里出现。
+- `fn-0x138d8.c`（外层 VM）和 `fn-0x1456c.c`（内层 VM）是 xdec 直接从这份 trace
+  反编译出来的函数；后者的 slot 类型判定片段见 `re/dgdev/XDEC_VMP_NOTE.md`。
 
 `lift_qvm.py` 演示最后一步（针对 `test/qvm.c` 的直接线程化 VM）：
 
@@ -112,7 +190,7 @@ python3 lift_qvm.py --handlers handlers.json --ir trace.ir.json -o vm.c
    opcode → handler 映射**；
 2. 依据 handler 的观察特征分类语义（`ret`→halt、`str x0,[x2…]`→st、
    `ldr x0,[x2…]`→ld、`add x0,x12,x0`→add、`mul/eor`→xor、`ldrb w0`→mov），
-   可用 `--map '{"0x4df0": ["mov","imm"]}'` 覆盖；
+   可用 `--map '{"0x4df0": ["mov","imm"]}'`（内联 JSON 或文件）覆盖；
 3. 用 `xdec.il.FunctionBuilder`（`Arch::Custom64`、acc + r0..r7 虚拟寄存器）
    逐条生成 IL；`xdec.decompile_from_il` 输出 C；
 4. 再用 `xdec.il.Interpreter` 执行提升后的 IL，与 trace 记录的原始返回值
@@ -165,6 +243,7 @@ vmpacker -func vmp_hash -v -o libvmp_target_packed.so libvmp_target_base.so
 | xdec 反编译 `vmp_hash` | 完整 FNV 循环 | token 包装器：`sub_10000(&args, 0xa5000000, ...)` |
 | 反编译解释器（trace 到 `0x10000`） | — | 215 行 C：描述符表、mmap、字节码 XOR 解密、逆向 PC 解码、handler 表 |
 | handler 恢复 | — | 1 个 `blr` dispatcher → **18 个 handler 函数**（另有 4 个 switch 块） |
+| 单遍流程（`pipeline.py`，只 trace 包装器 `vmp_hash`） | — | `vmp_hash` 自身 17 条、`0x10000` 占 100%；从这一份 trace 反编译的解释器与两遍结果**逐字节一致**，18 个 handler 各自反编译成独立函数；`trace.ir.json` 中 38,110/38,127 行带 IL |
 
 xdec 还原出的解释器核心（`traces/vmpacker-interp.c`）：
 
@@ -178,8 +257,14 @@ if (op != 0xee) vm->ret = table[op](vm);        // 函数指针 handler 表
 ```
 
 handler 函数直接反编译出了 VM 语义，例如
-`0x12228`: `stack[++sp] = regs[bytecode[pc+1] & 31]`（PUSH_REG）、
-`0x12264`: `regs[bytecode[pc+1] & 31] = stack[sp--]`（POP_REG）。
+`0x12228`: `stack[++sp] = regs[bytecode[pc+1] & 31]`（PUSH_REG，执行 175 次）、
+`0x12264`: `regs[bytecode[pc+1] & 31] = stack[sp--]`（POP_REG，122 次）。
+
+复现只需 trace 导出函数一次：
+
+```bash
+python3 pipeline.py vmp-packed.bin --image libvmp_target_packed.so -o out/
+```
 
 ### amice v0.1.6-beta.2（LLVM Pass 级指令虚拟化）
 
@@ -192,8 +277,8 @@ AMICE_VM_VIRTUALIZE=true aarch64-linux-android-clang -shared -fPIC -O2     test/
 |---|---|---|
 | 原生执行指令 | 124 | **5,208**（42×） |
 | xdec 反编译 `amice_mix` | 乘/异或/循环移位 | 常量 + `sub_20dc(token, &args)` 包装器 |
-| 反编译 VM runtime（trace 到 `0x20dc`） | — | 65 KB C，`while (true) { switch (op) { case 0x0..0x10 } }` |
-| handler 恢复 | — | 2 个 dispatcher、18 个 handler 块；3,329 个 MBA 表达式 |
+| 反编译 VM runtime（`0x20dc`） | — | 65 KB C，`while (true) { switch (op) { case 0x0..0x10 } }` |
+| 单遍流程（`pipeline.py`，只 trace 包装器 `amice_mix`） | — | `amice_mix` 自身 31 条、runtime `0x20dc` 占 99.4%，其下的 `0x1f3c/0x1e98/0x2060/0x1fd0` 按深度列出；3,329 个 MBA 表达式仍在 |
 
 amice 的运行时把 VM 状态和 MBA 混淆揉在一起，xdec 仍能恢复解释器主循环和
 17 个 case 的 handler 结构（`traces/amice-interp.c`），但常量/算术仍是 MBA 形态，
@@ -207,6 +292,8 @@ amice 的运行时把 VM 状态和 MBA 混淆揉在一起，xdec 仍能恢复解
   80 字节栈帧，`EntryCtx` 增加 `x9_17[9]`，VM 注入/回写，trace 恢复正常。
 - **`target.offset`**：VMP 产物被 strip 后没有符号；配置 `target.module` +
   `target.offset` 即可 hook 解释器入口（`qtrace run --offset` 也会写进配置）。
+  现在只在已知想 trace 解释器本身时才需要——trace 导出函数一次，`pipeline.py` 会报出
+  解释器偏移并直接反编译（`--calls` 的嵌套 callgraph）。
 - **`blr` dispatcher**：函数指针型 VM 的 handler 是 `blr table[op]`，不是 `br`。
   `vmp_handlers.py` 增加 `call_dispatchers`，把目标变化的间接调用也当作 handler 表，
   并按"直到返回到 callsite+4"切出 handler 体。
@@ -231,8 +318,9 @@ amice 的运行时把 VM 状态和 MBA 混淆揉在一起，xdec 仍能恢复解
 
 | 文件 | 作用 |
 |---|---|
-| `../../host/tracedb_export.cpp` | `qtrace export`：QTRB → xdec tracedb v6 |
+| `pipeline.py` | 一条命令：engine → 反编译入口与被调函数 → IR → handlers |
+| `../host/tracedb_export.cpp` | `qtrace export`：QTRB → xdec tracedb v6（`--calls` 嵌套 callgraph） |
 | `qtrace_ir.py` | IL + 数据流注解 → `trace.ir.json` |
 | `vmp_handlers.py` | dispatcher/handler/bytecode/执行序列 → `handlers.json` |
 | `lift_qvm.py` | demo VM：handler 映射 → xdec IL → C + 位精确校验 |
-| `../../test/qvm.c` | 直接线程化的小型寄存器 VM（demo 目标） |
+| `../test/qvm.c` | 直接线程化的小型寄存器 VM（demo 目标） |

@@ -6,6 +6,7 @@
 namespace qtrace {
 
 enum class RegsMode { None, Changes, All };
+enum class Granularity { Inst, Block };
 enum class MemMode { None, Read, Write, ReadWrite };
 enum class OutFormat { Jsonl, Text, Bin };
 
@@ -21,9 +22,31 @@ struct Config {
 
     // Trace
     std::string extra_modules;  // comma separated extra instrumented modules
+    // Inst: one record per executed instruction (with its memory accesses).
+    // Block: one record per basic block entered. No per-instruction
+    // callbacks, so the code runs at JIT speed and a call worth hundreds of
+    // millions of instructions still fits in time and bytes.
+    Granularity granularity = Granularity::Inst;
+    // Block granularity sampling. A block is recorded at most `repeat` times
+    // per thread (0 = every time) unless its start is listed in `always`:
+    // a run of hundreds of millions of instructions then costs the size of
+    // its distinct blocks plus the blocks named in `always` (module-relative
+    // offsets, comma separated), e.g. a VM's dispatcher and handler entries.
+    uint64_t repeat = 0;
+    std::string always;
     RegsMode regs = RegsMode::Changes;
-    MemMode mem = MemMode::ReadWrite;
-    bool strings = true;
+    // Off by default: a memory callback runs for every access and dominates
+    // the cost of an instruction trace. Turn on when the values are needed.
+    MemMode mem = MemMode::None;
+    // BL/RET argument probing (string / 4-byte ASCII). Costs a
+    // process_vm_readv + scan per pointer-like argument, so off by default.
+    bool strings = false;
+    // Symbol names per instruction. Off by default: the record carries the
+    // module and offset instead, which is what a symbol would say anyway.
+    bool symbols = false;
+    // Disassembly text per instruction. On by default (cached per pc); set
+    // off for the smallest/fastest record (pc + changed registers only).
+    bool asm_text = true;
     bool fp = false;
     uint64_t max_insns = 500000;
     uint64_t max_mem = 200000;
@@ -36,6 +59,10 @@ struct Config {
     // Flush the per-thread L1 buffer when it has data this old (0 = only when
     // full / at exit). Keeps a live trace at most flush_ms stale.
     uint32_t flush_ms = 1000;
+    // Instrument only [target, target+scope_bytes) instead of the whole module.
+    // Used to trace a single small dispatcher without slowing the caller down.
+    bool scope_function = false;
+    uint64_t scope_bytes = 0x400;
     bool block_signals = false;
     bool verbose = false;
     int max_threads = 8;

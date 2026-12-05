@@ -5,6 +5,8 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
+#include <cstdlib>
+
 #define QLOG(...) __android_log_print(ANDROID_LOG_INFO, "qtrace", __VA_ARGS__)
 
 #include <atomic>
@@ -59,6 +61,7 @@ Session* GetSession(const TargetDesc* desc) {
 
     auto s = std::make_unique<Session>();
     s->cfg = &g_state.config;
+    s->always_abs = &g_state.always_abs;
     s->desc = desc;
     s->sym = &g_state.symbols;
     s->writer = std::make_unique<Writer>();
@@ -116,6 +119,24 @@ bool StartTracer(const Config& cfg, const Target& target, std::string* err) {
                        ? target.addr - target.module_base
                        : 0;
     d.patch_insns = 1;  // the hook engine always relocates exactly one instruction
+    // trace.always lists module-relative offsets; blocks are known by address.
+    g_state.always_abs.clear();
+    {
+        const std::string& list = cfg.always;
+        size_t pos = 0;
+        while (pos < list.size()) {
+            const size_t comma = list.find_first_of(", \t", pos);
+            const std::string item = list.substr(pos, comma == std::string::npos ?
+                                                 std::string::npos : comma - pos);
+            char* parsed = nullptr;
+            const uint64_t off = std::strtoull(item.c_str(), &parsed, 0);
+            if (!item.empty() && parsed != item.c_str() && *parsed == 0 && target.module_base != 0) {
+                g_state.always_abs.insert(target.module_base + off);
+            }
+            if (comma == std::string::npos) break;
+            pos = comma + 1;
+        }
+    }
     d.ret_kind = target.ret_kind;
     std::snprintf(d.module, sizeof(d.module), "%s", target.module.c_str());
     std::snprintf(d.symbol, sizeof(d.symbol), "%s", target.symbol.c_str());
@@ -269,5 +290,9 @@ extern "C" qtrace::EntryCtx* qtrace_dispatch(qtrace::TargetDesc* desc,
     } else {
         s->writer->End(reason, s->insns, out->x[0], nullptr);
     }
+    // A finished call is complete on disk from here on: the tail (this End
+    // record included) must not sit in a buffer the process may never get
+    // to flush (a crash right after the call, as hooked code often does).
+    s->writer->Flush();
     return out;
 }

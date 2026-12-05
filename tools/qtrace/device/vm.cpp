@@ -1,5 +1,7 @@
 #include "vm.h"
 
+#include <android/log.h>
+
 #include <pthread.h>
 #include <signal.h>
 
@@ -56,13 +58,31 @@ bool ThreadVM::Init(const Config& cfg, const TargetDesc& desc, Session* session,
         return false;
     }
 
-    vm_->addCodeCB(QBDI::PREINST, PreInstCb, session);
-    vm_->addCodeCB(QBDI::POSTINST, PostInstCb, session);
-    if (cfg.mem != MemMode::None) {
-        vm_->addMemAccessCB(QBDI::MEMORY_READ_WRITE, MemAccessCb, session);
+    if (cfg.granularity == Granularity::Block) {
+        vm_->addVMEventCB(QBDI::BASIC_BLOCK_ENTRY, BlockEntryCb, session);
+        // Memory accesses in block mode are tagged with the instruction that
+        // made them and only kept for blocks that got a BLOCK record.
+        if (cfg.mem != MemMode::None) {
+            vm_->addMemAccessCB(QBDI::MEMORY_READ_WRITE, MemAccessCb, session);
+        }
+    } else {
+        vm_->addCodeCB(QBDI::PREINST, PreInstCb, session);
+        vm_->addCodeCB(QBDI::POSTINST, PostInstCb, session);
+        if (cfg.mem != MemMode::None) {
+            vm_->addMemAccessCB(QBDI::MEMORY_READ_WRITE, MemAccessCb, session);
+        }
     }
 
-    if (!vm_->addInstrumentedModuleFromAddr(desc.target)) {
+    if (cfg.scope_function) {
+        // Trace only the target function's code (e.g. a tiny call dispatcher),
+        // leaving the rest of the module to run natively.
+        vm_->addInstrumentedRange(desc.target,
+                                  desc.target + cfg.scope_bytes);
+        __android_log_print(ANDROID_LOG_INFO, "qtrace",
+                            "scope=function %p..%p",
+                            reinterpret_cast<void*>(desc.target),
+                            reinterpret_cast<void*>(desc.target + cfg.scope_bytes));
+    } else if (!vm_->addInstrumentedModuleFromAddr(desc.target)) {
         *err = "cannot instrument the module containing the target";
         return false;
     }
@@ -93,16 +113,18 @@ bool ThreadVM::Run(const EntryCtx& in, EntryCtx* out) {
     QBDI::FPRState* fs = vm_->getFPRState();
     if (st == nullptr || fs == nullptr) return false;
 
-    // Inject the state captured at the hooked entry. Callee-saved registers
-    // are not captured: the traced function saves and restores its own copies,
-    // so their initial values never escape to the caller. Caller-saved
-    // x9..x17 are captured because some ABIs use them for hidden arguments.
+    // Inject the state captured at the hooked entry, callee-saved registers
+    // included: the traced function's own save/restore then keeps the
+    // caller's live values, and the stub hands those back on return.
+    // Caller-saved x9..x17 are captured because some ABIs use them for
+    // hidden arguments.
     std::memset(st, 0, sizeof(*st));
     for (int i = 0; i < 9; i++) QBDI_GPR_SET(st, i, in.x[i]);
     // x9..x17 are caller-saved, but non-standard ABIs (VMPacker passes a
     // token in x16) read them at entry. The thunk captured them explicitly.
     for (int i = 0; i < 9; i++) QBDI_GPR_SET(st, 9 + i, in.x9_17[i]);
     QBDI_GPR_SET(st, 18, in.x18);
+    for (int i = 0; i < 10; i++) QBDI_GPR_SET(st, 19 + i, in.x19_28[i]);
     QBDI_GPR_SET(st, 29, in.x29);
     QBDI_GPR_SET(st, 30, in.x30);
     QBDI_GPR_SET(st, 31, in.sp);
@@ -135,8 +157,18 @@ bool ThreadVM::Run(const EntryCtx& in, EntryCtx* out) {
         pthread_sigmask(SIG_BLOCK, &set, &old);
     }
     const bool ran = vm_->run(desc_.tramp, stop);
+    // The guest's epilogue has already restored the caller's sp when it
+    // returns; only a run stopped inside the function still needs the
+    // entry sp, or the caller would resume with its frame shifted.
+    const uint64_t final_sp = QBDI_GPR_GET(st, 31);
+    __android_log_print(ANDROID_LOG_INFO, "qtrace",
+                        "run tramp=%p stop=%p ran=%d target=%p",
+                        reinterpret_cast<void*>(desc_.tramp),
+                        reinterpret_cast<void*>(stop), ran ? 1 : 0,
+                        reinterpret_cast<void*>(desc_.target));
     if (block) pthread_sigmask(SIG_SETMASK, &old, nullptr);
     if (!ran) return false;
+    if (session_ == nullptr || !session_->stopped) out->sp = final_sp;
 
     out->x[0] = QBDI_GPR_GET(st, 0);
     out->x[1] = QBDI_GPR_GET(st, 1);  // 128-bit integer returns

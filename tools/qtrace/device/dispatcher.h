@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <string>
+#include <unordered_set>
 
 #include "common.h"
 #include "config.h"
@@ -21,6 +22,7 @@ struct GlobalState {
     TargetDesc desc;
     Symbolizer symbols;
     bool ready = false;
+    std::unordered_set<uint64_t> always_abs;  // block starts recorded on every entry
 };
 
 GlobalState* Globals();

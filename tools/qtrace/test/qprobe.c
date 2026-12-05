@@ -5,7 +5,9 @@
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 typedef void (*AgentMain)(void *);
@@ -87,6 +89,21 @@ int main(int argc, char **argv) {
         long sum = 0;
         for (int i = 0; i < 20000; i++) sum += add(1, 1);
         printf("loop sum %ld\n", sum);
+    }
+    // Throughput: one traced call, N loop iterations, elapsed time printed.
+    if (argc > 5 && strcmp(argv[4], "spin") == 0) {
+        uint64_t (*spin)(uint64_t) = (uint64_t (*)(uint64_t))dlsym(ht, "t_spin");
+        if (spin == NULL) {
+            fprintf(stderr, "dlsym(t_spin): %s\n", dlerror());
+            return 1;
+        }
+        struct timespec t0, t1;
+        clock_gettime(CLOCK_MONOTONIC, &t0);
+        uint64_t r = spin(strtoull(argv[5], NULL, 0));
+        clock_gettime(CLOCK_MONOTONIC, &t1);
+        double ms = (double)(t1.tv_sec - t0.tv_sec) * 1000.0 +
+                    (double)(t1.tv_nsec - t0.tv_nsec) / 1e6;
+        printf("spin r=%llu elapsed_ms=%.1f\n", (unsigned long long)r, ms);
     }
     // VMP stand-in: the traced target is vm_run, whose switch dispatches to
     // the MOV/ADD/XOR/ST/LD/HALT handlers.

@@ -26,6 +26,19 @@
 //   JNIRET: u8 kind=7 | u32 n | u16 len | str
 //   END:    u8 kind=8 | u32 reason_id | u64 insns | u64 ret | u16 strlen | str
 //   TRUNC:  u8 kind=9 | u64 total_bytes
+//   BLOCK:  u8 kind=10 | u32 n | u64 pc | u64 end | u8 nchg |
+//           nchg*(u8 reg | u64 before | u64 after)
+//           (trace.granularity = block: one record per basic block entered,
+//           [pc, end) is the block, the register changes are between this
+//           entry and the previous one; the instructions themselves are not
+//           recorded, the host reads them from the image)
+//   MEMPC:  u8 kind=11 | u64 pc | u8 op(0=r,1=w) | u64 addr | u32 size |
+//           u8 has_value | u64 value
+//           (trace.granularity = block with trace.mem != none: one record per
+//           access, `pc` is the instruction that made it. It follows the
+//           BLOCK record of the block it belongs to; only blocks that were
+//           actually recorded (not sampled out by trace.repeat) produce them,
+//           so the size stays bounded by the block set plus trace.always)
 //
 // `str` in a record is an inline length-prefixed string; INSN/CALL reference
 // interned strings by id.
@@ -48,6 +61,8 @@ enum Kind : uint8_t {
     kJniRet = 7,
     kEnd = 8,
     kTrunc = 9,
+    kBlock = 10,
+    kMemPc = 11,
 };
 
 enum InsnFlag : uint8_t {

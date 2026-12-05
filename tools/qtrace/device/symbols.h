@@ -27,21 +27,38 @@ public:
 
     // Never fails: writes "libfoo.so+0x1a4 foo+0x8" or "0x7f...".
     void Format(uint64_t addr, char* out, size_t cap);
+    // Never fails: "libfoo.so+0x1a4" only (no symbol-table lookup). The
+    // default per-instruction label: it names the module and the offset in
+    // it without paying for an ELF symbol search.
+    void FormatModule(uint64_t addr, char* out, size_t cap);
 
 private:
     struct Module {
         std::string path;
         std::string name;
-        uint64_t base = 0;
-        uint64_t end = 0;
+        // The ELF's own mappings. A module can be loaded more than once at
+        // unrelated addresses, and an APK also maps files other than the ELF
+        // it stores, so "does the module contain this address" is decided per
+        // mapping, never on one [base, end) span.
+        struct Map {
+            uint64_t start = 0;
+            uint64_t end = 0;
+            uint64_t vaddr = 0;  // ELF virtual address that `start` maps to
+            bool exec = false;
+        };
+        std::vector<Map> maps;
+        uint64_t base = 0;      // load bias of the lowest-mapped instance
+        uint64_t end = 0;       // end of that instance's mappings
+        uint64_t elf_off = 0;   // ELF header's offset inside the file (0 unless in a container)
         bool loaded = false;
         bool elf_ok = false;     // the file parsed as an ELF with a symbol table
-        uint64_t plt_start = 0;  // .plt/.plt.sec range, 0 when absent
+        uint64_t plt_start = 0;  // .plt/.plt.sec range as ELF virtual addresses, 0 when absent
         uint64_t plt_end = 0;
-        // Sorted by address; only STT_FUNC symbols.
+        // Sorted by ELF virtual address; only STT_FUNC symbols.
         std::vector<std::pair<uint64_t, std::string>> symbols;
     };
 
+    static const Module::Map* Cover(const Module& m, uint64_t addr);
     void LoadModule(Module* m);
 
     std::recursive_mutex mutex_;  // Lookup may trigger Refresh

@@ -46,10 +46,11 @@ else
     echo "javac not found: skipping the JNI self-test artifacts" >&2
 fi
 
-# Host CLI (no NDK dependency).
+# Host CLI (no NDK dependency). The device config parser is linked in so that
+# `qtrace run` validates a config before anything is pushed.
 mkdir -p "$here/.build-host"
-g++ -std=c++17 -O2 -Wall -Wextra -I "$here/host" \
-    "$here/host/qtrace.cpp" "$here/host/tracedb_export.cpp" \
+g++ -std=c++17 -O2 -Wall -Wextra -I "$here/host" -I "$here/device" \
+    "$here/host/qtrace.cpp" "$here/host/tracedb_export.cpp" "$here/device/config.cpp" \
     -o "$here/.build-host/qtrace"
 
 # Host unit tests for the pure modules.
