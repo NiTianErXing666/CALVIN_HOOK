@@ -4,3 +4,6 @@
 test/jni/*.class
 test/jni/libjniprobe.so
 test/app/.build/*.idsig
+
+__pycache__/
+*.pyc
