@@ -53,6 +53,13 @@ public:
     ~Writer();
 
     bool Open(const Config& cfg, int pid, int tid, std::string* err);
+    // Use a budget private to this writer instead of the process-wide one.
+    // direct.cpp calls this before Open(): concurrent direct calls (e.g. an
+    // async init replay next to a synchronous ss trace) must not share one
+    // counter, or one run truncates the other.
+    void SetLocalBudget(uint64_t max_bytes);
+    // True when this writer's budget (local or process-wide) is exhausted.
+    bool BudgetFull() const;
     // module_base/tramp/target_off identify the hooked function for trace
     // consumers (tracedb export); 0 means unknown.
     void Meta(const char* module, const char* target, const char* signature,
@@ -118,6 +125,10 @@ private:
     bool in_window_ = false;
     size_t window_end_ = 0;
     uint32_t tick_ = 0;                  // records since the last clock check
+    bool local_budget_ = false;
+    uint64_t local_max_ = UINT64_MAX;
+    uint64_t local_used_ = 0;
+    bool local_full_ = false;
     std::vector<uint8_t> buf_;           // L1: per-thread staging buffer
     std::atomic<int> pending_{0};        // L2 batches not yet written
     std::mutex done_mutex_;

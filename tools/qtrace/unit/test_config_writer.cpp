@@ -64,6 +64,9 @@ void TestConfig() {
               "trace.strings = off\n"
               "trace.symbols = on\n"
               "trace.asm = off\n"
+              "trace.calls = off\n"
+              "trace.syscalls = on\n"
+              "trace.calls_only = on\n"
               "trace.fp = true\n"
               "trace.max_insns = 1234\n"
               "trace.max_mem = 0x1000\n"
@@ -95,6 +98,9 @@ void TestConfig() {
     assert(cfg.strings == false);
     assert(cfg.symbols == true);
     assert(cfg.asm_text == false);
+    assert(cfg.calls == false);
+    assert(cfg.syscalls == true);
+    assert(cfg.calls_only == true);
     assert(cfg.fp == true);
     assert(cfg.max_insns == 1234);
     assert(cfg.max_mem == 0x1000);
@@ -117,10 +123,14 @@ void TestConfig() {
         assert(!d.strings);
         assert(!d.symbols);
         assert(d.asm_text);
+        assert(d.calls && !d.syscalls && !d.calls_only);
         ExpectBadConfig("trace.scope = bogus\n");
         ExpectBadConfig("trace.scope_bytes = 4\n");  // below the 16-byte minimum
         ExpectBadConfig("trace.symbols = maybe\n");
         ExpectBadConfig("trace.asm = 2\n");
+        ExpectBadConfig("trace.calls = maybe\n");
+        ExpectBadConfig("trace.syscalls = 2\n");
+        ExpectBadConfig("trace.calls_only = x\n");
     }
 
     assert(qtrace::ExpandPath("%p-%t", 123, 456) == "123-456");

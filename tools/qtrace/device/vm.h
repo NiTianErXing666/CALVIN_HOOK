@@ -29,6 +29,13 @@ public:
     // trampoline until it returns to the captured LR, and fills `out`.
     bool Run(const EntryCtx& in, EntryCtx* out);
 
+    // Direct call (not via a hooked entry): run `start` with x0..x7 from
+    // `gpr`, the remaining arguments on a synthetic stack, and a return
+    // sentinel in x30. Used to replay a captured JNI call under QBDI without
+    // patching the target module.
+    bool RunDirect(uint64_t start, const uint64_t gpr[8], const uint64_t* stack_args,
+                   int n_stack, uint64_t stop, uint64_t* ret_x0, uint64_t* ret_q0);
+
 private:
     std::unique_ptr<QBDI::VM> vm_;
     Session* session_ = nullptr;

@@ -7,6 +7,8 @@
 
 #include <cstring>
 
+#include <sys/mman.h>
+
 #include <QBDI/VM.h>
 
 #include "callbacks.h"
@@ -180,6 +182,52 @@ bool ThreadVM::Run(const EntryCtx& in, EntryCtx* out) {
     }
     out->action = kActionTraced;
     return true;
+}
+
+bool ThreadVM::RunDirect(uint64_t start, const uint64_t gpr[8], const uint64_t* stack_args,
+                         int n_stack, uint64_t stop, uint64_t* ret_x0, uint64_t* ret_q0) {
+    if (vm_ == nullptr || start == 0 || stop == 0 || gpr == nullptr) return false;
+    if (n_stack < 0 || n_stack > 64 || (n_stack > 0 && stack_args == nullptr)) return false;
+    QBDI::GPRState* st = vm_->getGPRState();
+    QBDI::FPRState* fs = vm_->getFPRState();
+    if (st == nullptr || fs == nullptr) return false;
+
+    constexpr size_t kStack = 256 * 1024;
+    void* region = mmap(nullptr, kStack, PROT_READ | PROT_WRITE,
+                        MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    if (region == MAP_FAILED) return false;
+    // Arguments beyond x7 live at [sp], [sp+8], ... and the caller's stack
+    // grows down from sp, so reserve the argument area below the top.
+    const uint64_t top = reinterpret_cast<uint64_t>(region) + kStack;
+    const uint64_t arg_bytes = 8u * static_cast<uint64_t>(n_stack);
+    if (arg_bytes + 4096 > kStack) {
+        munmap(region, kStack);
+        return false;
+    }
+    const uint64_t sp = (top - arg_bytes) & ~static_cast<uint64_t>(15);
+    for (int i = 0; i < n_stack; ++i) {
+        *reinterpret_cast<uint64_t*>(sp + 8u * static_cast<unsigned>(i)) = stack_args[i];
+    }
+
+    std::memset(st, 0, sizeof(*st));
+    for (int i = 0; i < 8; ++i) QBDI_GPR_SET(st, i, gpr[i]);
+    // x18 is the shadow-call-stack pointer on some Android builds; keep the
+    // caller's live value instead of zeroing it.
+    uint64_t x18 = 0;
+    __asm__ volatile("mov %0, x18" : "=r"(x18));
+    QBDI_GPR_SET(st, 18, x18);
+    QBDI_GPR_SET(st, 30, stop);
+    QBDI_GPR_SET(st, 31, sp);
+    st->pc = start;
+
+    const bool ran = vm_->run(start, stop);
+    if (ret_x0) *ret_x0 = QBDI_GPR_GET(st, 0);
+    if (ret_q0) {
+        const __uint128_t v = fs->v0;
+        *ret_q0 = static_cast<uint64_t>(v);
+    }
+    munmap(region, kStack);
+    return ran;
 }
 
 }  // namespace qtrace

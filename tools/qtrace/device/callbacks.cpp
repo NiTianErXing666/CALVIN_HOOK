@@ -58,7 +58,7 @@ void FormatSym(const Session* s, uint64_t pc, char* out, size_t cap) {
 QBDI::VMAction PreInstCb(QBDI::VM*, QBDI::GPRState* gpr, QBDI::FPRState*, void* data) {
     Session* s = static_cast<Session*>(data);
     if (s->stopped) return QBDI::CONTINUE;
-    if (TraceBudgetExhausted()) {
+    if (s->writer->BudgetFull()) {
         s->Stop("budget");
         return QBDI::CONTINUE;
     }
@@ -79,6 +79,7 @@ QBDI::VMAction PostInstCb(QBDI::VM* vm, QBDI::GPRState* gpr, QBDI::FPRState* fpr
     s->have_pre = false;
 
     const bool bin = s->cfg->format == OutFormat::Bin;
+    const bool want_insn = !s->cfg->calls_only;
     // PREINST convention: the state's pc is the address of the instruction
     // that just ran. A hit in the pc memo costs one probe and no analysis,
     // no symbol formatting and no string hashing.
@@ -103,19 +104,25 @@ QBDI::VMAction PostInstCb(QBDI::VM* vm, QBDI::GPRState* gpr, QBDI::FPRState* fpr
     }
     if (!have) {
         uint32_t atype = QBDI::ANALYSIS_INSTRUCTION;
-        if (s->cfg->asm_text) atype |= QBDI::ANALYSIS_DISASSEMBLY;
+        if (want_insn && s->cfg->asm_text) atype |= QBDI::ANALYSIS_DISASSEMBLY;
         const QBDI::InstAnalysis* a =
             vm->getInstAnalysis(static_cast<QBDI::AnalysisType>(atype));
         if (a == nullptr) return QBDI::CONTINUE;
         if (a->isCall) flags |= trace::kInsnCall;
         if (a->isReturn) flags |= trace::kInsnRet;
+        if (s->cfg->syscalls && a->mnemonic != nullptr &&
+            std::strncmp(a->mnemonic, "svc", 3) == 0) {
+            flags |= trace::kInsnSyscall;
+        }
         pc = a->address;
-        FormatSym(s, pc, sym_buf, sizeof(sym_buf));
-        sym_text = sym_buf;
-        if (bin) sym_id = s->writer->InternText(sym_buf);
-        if (s->cfg->asm_text && a->disassembly != nullptr) {
-            asm_text = a->disassembly;
-            if (bin) asm_id = s->writer->InternText(asm_text);
+        if (want_insn) {
+            FormatSym(s, pc, sym_buf, sizeof(sym_buf));
+            sym_text = sym_buf;
+            if (bin) sym_id = s->writer->InternText(sym_buf);
+            if (s->cfg->asm_text && a->disassembly != nullptr) {
+                asm_text = a->disassembly;
+                if (bin) asm_id = s->writer->InternText(asm_text);
+            }
         }
         if (bin) {
             InsnMemo& m = s->insn_memo[(pc * 0x9E3779B97F4A7C15ull) >> (64 - kInsnMemoBits)];
@@ -129,7 +136,7 @@ QBDI::VMAction PostInstCb(QBDI::VM* vm, QBDI::GPRState* gpr, QBDI::FPRState* fpr
 
     RegChange chg[40];
     size_t nchg = 0;
-    if (s->cfg->regs != RegsMode::None) {
+    if (want_insn && s->cfg->regs != RegsMode::None) {
         for (int i = 0; i <= 32 && nchg < sizeof(chg) / sizeof(chg[0]); i++) {
             const uint64_t before = QBDI_GPR_GET(&s->pre, i);
             const uint64_t after = QBDI_GPR_GET(gpr, i);
@@ -142,7 +149,9 @@ QBDI::VMAction PostInstCb(QBDI::VM* vm, QBDI::GPRState* gpr, QBDI::FPRState* fpr
         }
     }
 
-    if (bin) {
+    if (!want_insn) {
+        // CALL/RET (and syscall) rows below are the only output wanted.
+    } else if (bin) {
         s->writer->InsnCached(s->cur, pc, sym_id, asm_id, chg, nchg, flags);
     } else {
         s->writer->Insn(s->cur, pc, sym_text, asm_text, chg, nchg,
@@ -150,7 +159,7 @@ QBDI::VMAction PostInstCb(QBDI::VM* vm, QBDI::GPRState* gpr, QBDI::FPRState* fpr
                         (flags & trace::kInsnRet) != 0);
     }
 
-    if (flags & trace::kInsnCall) {
+    if (flags & trace::kInsnCall && s->cfg->calls) {
         const uint64_t target = CallTarget(pc, s->pre);
         char tsym[160] = {0};
         if (target != 0) {
@@ -170,7 +179,7 @@ QBDI::VMAction PostInstCb(QBDI::VM* vm, QBDI::GPRState* gpr, QBDI::FPRState* fpr
         s->writer->Call(s->cur, pc, target, tsym, args, 8);
     }
 
-    if (flags & trace::kInsnRet) {
+    if (flags & trace::kInsnRet && s->cfg->calls) {
         const uint64_t x0 = QBDI_GPR_GET(gpr, 0);
         const uint64_t q0[2] = {static_cast<uint64_t>(fpr->v0),
                                 static_cast<uint64_t>(fpr->v0 >> 64)};
@@ -180,6 +189,20 @@ QBDI::VMAction PostInstCb(QBDI::VM* vm, QBDI::GPRState* gpr, QBDI::FPRState* fpr
         s->writer->Ret(s->cur, pc, x0, s->cfg->fp, q0,
                        has_text ? text : nullptr);
     }
+    if ((flags & trace::kInsnSyscall) && s->cfg->syscalls) {
+        CallArg args[8];
+        for (int i = 0; i < 8; i++) {
+            args[i].value = QBDI_GPR_GET(&s->pre, i);
+            args[i].has_text = false;
+            if (s->cfg->strings) {
+                args[i].has_text = DescribeValue(args[i].value, args[i].text,
+                                                 sizeof(args[i].text));
+            }
+        }
+        char sym[] = "svc";
+        s->writer->Call(s->cur, pc, 0, sym, args, 8);
+    }
+
     return QBDI::CONTINUE;
 }
 
@@ -189,7 +212,7 @@ QBDI::VMAction BlockEntryCb(QBDI::VM*, const QBDI::VMState* state, QBDI::GPRStat
     // Until this block gets its record, its memory accesses belong to no row.
     s->block_recording = false;
     if (s->stopped) return QBDI::CONTINUE;
-    if (TraceBudgetExhausted()) {
+    if (s->writer->BudgetFull()) {
         s->Stop("budget");
         return QBDI::CONTINUE;
     }

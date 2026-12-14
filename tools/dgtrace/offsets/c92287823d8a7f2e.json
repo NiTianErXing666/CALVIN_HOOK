@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "sha256": "c92287823d8a7f2e77448e6e6484d0e00c0b031037420f8ea4683071830af735",
+  "file": "libdF3C3742283BF.so",
+  "size": 298224,
+  "source": "GMS 26.46.33 / app_dg_cache/4649CC62441432C82B6AB570127A388D61F331E7/the.apk；实测 2026-12-10",
+  "jni": {
+    "initNative": "0xb33c",
+    "ssNative": "0xbf14",
+    "xssNative": "0xbffc",
+    "heNative": "0xc0f8",
+    "lcsNative": "0xc17c",
+    "entryHelperNative": "0xc184",
+    "closeNative": "0xc18c"
+  },
+  "vm": {
+    "slot_writer": {
+      "offset": "0xdcdc",
+      "signature": "sub_dcdc(ctx, field, type, value)",
+      "note": "门控公式 rotr64(key,krot)+mask 与 v2645 sub_d890 同构；x1=field, x2=type, x3=value"
+    },
+    "slot_helper": "0xd3e8",
+    "stream_read": "0xda84",
+    "sized_free": "0x8ac4",
+    "interp_like_3f638": "0x3f638",
+    "interp_like_178a8": "0x178a8"
+  },
+  "ctx": {
+    "size_min": 6144,
+    "slot_table_ptr_offset": "0x1730",
+    "pc_offset": "0x404",
+    "abort_flag_offset": "0x1729",
+    "note": "slot_table_ptr 在 +0x1730（v2645 为 +0x16d0）；ctx 实际大小 ≥0x1800，dump 取 0x1800"
+  },
+  "evidence": {
+    "capture": "2026-12-10 Pixel 5 0C221FDD4002J2，capture 三绿；ss kv 14 项含 dihi_key",
+    "ss_trace": "28,345,871 insn / 115,131 CALL / 103,010 RET / End reason=return",
+    "field_hist": "0xdcdc: field 2 (PC) 9,953 次 + ~100 个字段少量；type 0/2/4/5"
+  }
+}

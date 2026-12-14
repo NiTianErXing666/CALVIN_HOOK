@@ -30,6 +30,7 @@ add_library(qtrace SHARED
     device/symbols.cpp
     device/jni_decode.cpp
     device/writer.cpp
+    device/direct.cpp
     device/entry.S
     # Hook engine (inline hook + ELF symbol resolver), reused verbatim.
     ${HOOK_SDK}/src/hook_api.cpp

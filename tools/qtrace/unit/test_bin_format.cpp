@@ -308,11 +308,42 @@ void TestBudget() {
     Check(c.insn > 0 && c.insn < 200000, "records stop at the budget");
 }
 
+void TestLocalBudget() {
+    // A direct-call writer (dgtrace) needs a budget of its own: concurrent
+    // writers must not consume each other's cap or the process-wide counter.
+    qtrace::SetTraceBudget(8ull << 20);
+    const uint64_t kBudget = 64 * 1024;
+    const char* path = "/tmp/qtrace-bin-local-budget.bin";
+    std::remove(path);
+
+    qtrace::Config cfg;
+    cfg.format = qtrace::OutFormat::Bin;
+    cfg.out = path;
+    qtrace::Writer w;
+    w.SetLocalBudget(kBudget);
+    std::string err;
+    Check(w.Open(cfg, 1, 2, &err), "open local-budget writer");
+    w.Meta("libfoo.so", "t", "", "");
+    for (int i = 0; i < 20000; i++) {
+        w.Insn(static_cast<uint64_t>(i), 0x1000 + i * 4, "libfoo.so+0x1000", "mov x0, x1",
+               nullptr, 0, false, false);
+    }
+    w.Flush();
+    uint64_t size = 0;
+    const Counts c = ParseFile(path, &size);
+    Check(size <= kBudget + 64, "local budget caps its own file");
+    Check(c.trunc == 1, "local truncation marker present");
+    Check(w.BudgetFull(), "local writer reports budget full");
+    Check(qtrace::TraceBytesUsed() == 0 && !qtrace::TraceBudgetExhausted(),
+          "local budget leaves the process-wide budget untouched");
+}
+
 }  // namespace
 
 int main() {
     TestRoundTrip();
     TestBudget();
+    TestLocalBudget();
     if (g_fail != 0) {
         std::printf("%d FAILURES\n", g_fail);
         return 1;

@@ -257,6 +257,22 @@ bool Writer::Begin(size_t n) {
         in_window_ = true;
         window_end_ = buf_.size() + kWindowBytes;
     }
+    if (local_budget_) {
+        if (local_max_ != UINT64_MAX && local_used_ + n > local_max_) {
+            if (!local_full_) {
+                local_full_ = true;
+                const size_t at = buf_.size();
+                buf_.resize(at + 9);
+                uint8_t* q = buf_.data() + at;
+                q[0] = trace::kTrunc;
+                std::memcpy(q + 1, &local_used_, 8);
+            }
+            End();
+            return false;
+        }
+        if (local_max_ != UINT64_MAX) local_used_ += n;
+        return true;
+    }
     const uint64_t max = g_budget_max.load(std::memory_order_relaxed);
     if (max != UINT64_MAX) {
         uint64_t cur = g_budget_used.load(std::memory_order_relaxed);
@@ -280,6 +296,17 @@ bool Writer::Begin(size_t n) {
         }
     }
     return true;
+}
+
+void Writer::SetLocalBudget(uint64_t max_bytes) {
+    local_budget_ = true;
+    local_max_ = max_bytes == 0 ? UINT64_MAX : max_bytes;
+    local_used_ = 0;
+    local_full_ = false;
+}
+
+bool Writer::BudgetFull() const {
+    return local_budget_ ? local_full_ : TraceBudgetExhausted();
 }
 
 uint8_t* Writer::Slot(size_t n) {
@@ -616,8 +643,12 @@ bool Writer::Open(const Config& cfg, int pid, int tid, std::string* err) {
             return false;
         }
         // Counted against the budget like every other byte.
-        uint64_t cur = g_budget_used.load(std::memory_order_relaxed);
-        g_budget_used.store(cur + sizeof(trace::kMagic), std::memory_order_relaxed);
+        if (local_budget_) {
+            local_used_ = sizeof(trace::kMagic);
+        } else {
+            uint64_t cur = g_budget_used.load(std::memory_order_relaxed);
+            g_budget_used.store(cur + sizeof(trace::kMagic), std::memory_order_relaxed);
+        }
     }
     pid_ = pid;
     tid_ = tid;
@@ -1037,7 +1068,7 @@ void Writer::Line(const char* fmt, ...) {
         // A full disk or an exhausted budget must not cost full tracing
         // overhead for nothing: disable this writer for the rest of the
         // thread's life.
-        if (!TraceBudgetExhausted()) {
+        if (!BudgetFull()) {
             failed_ = true;
 #if defined(__ANDROID__)
             __android_log_print(ANDROID_LOG_WARN, "qtrace", "trace write failed; writer disabled");

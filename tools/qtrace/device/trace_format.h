@@ -68,6 +68,9 @@ enum Kind : uint8_t {
 enum InsnFlag : uint8_t {
     kInsnCall = 1 << 0,
     kInsnRet = 1 << 1,
+    // Local flag (trace.syscalls): the instruction is SVC; a CALL-shaped
+    // record with the syscall number/args follows it.
+    kInsnSyscall = 1 << 2,
 };
 
 }  // namespace qtrace::trace

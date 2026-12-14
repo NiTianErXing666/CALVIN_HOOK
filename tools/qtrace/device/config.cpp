@@ -160,6 +160,21 @@ bool ParseConfigStream(std::istream& in, Config* cfg, std::string* err) {
                 *err = BadValue(line_no, key, value);
                 return false;
             }
+        } else if (key == "trace.calls") {
+            if (!ParseBoolValue(value, &cfg->calls)) {
+                *err = BadValue(line_no, key, value);
+                return false;
+            }
+        } else if (key == "trace.syscalls") {
+            if (!ParseBoolValue(value, &cfg->syscalls)) {
+                *err = BadValue(line_no, key, value);
+                return false;
+            }
+        } else if (key == "trace.calls_only") {
+            if (!ParseBoolValue(value, &cfg->calls_only)) {
+                *err = BadValue(line_no, key, value);
+                return false;
+            }
         } else if (key == "trace.asm") {
             if (!ParseBoolValue(value, &cfg->asm_text)) {
                 *err = BadValue(line_no, key, value);

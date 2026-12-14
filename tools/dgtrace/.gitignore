@@ -1,0 +1,4 @@
+.build-device/
+out/
+__pycache__/
+*.pyc

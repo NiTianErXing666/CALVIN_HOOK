@@ -120,6 +120,9 @@ trace.mem      = none|w|r|rw              # 默认 none（每次内存访问都�
 trace.strings  = off|on                   # 默认 off：BL 参数/RET 值的字符串探测
 trace.symbols  = off|on                   # 默认 off：只写 模块+偏移；on 再查 ELF 符号表
 trace.asm      = on|off                   # 默认 on：反汇编文本（按 pc 缓存）
+trace.calls    = on|off                   # 默认 on：写 CALL/RET 记录
+trace.syscalls = off|on                   # 默认 off：给每条 SVC 写一条 CALL 形记录（a0=号）
+trace.calls_only = off|on                 # 默认 off：不写逐指令 INSN 行，只留 CALL/RET（+MEM）
 trace.fp       = off|on                   # 默认 off：RET 记录里的 q0
 trace.max_insns = 500000
 trace.max_mem   = 200000

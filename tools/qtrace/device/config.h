@@ -44,6 +44,16 @@ struct Config {
     // Symbol names per instruction. Off by default: the record carries the
     // module and offset instead, which is what a symbol would say anyway.
     bool symbols = false;
+    // Record only CALL/RET (and optionally MEM) rows, not every INSN. Full
+    // instruction coverage at a fraction of the bytes; used by dgtrace for
+    // whole-call data-flow runs.
+    bool calls_only = false;
+    // Record plain CALL/RET rows (default on). Turn off to keep only
+    // syscall rows (trace.syscalls) over a whole execution.
+    bool calls = true;
+    // Emit a CALL-shaped row for every SVC instruction: a0 = syscall number,
+    // a1..a7 = arguments, with string probing.
+    bool syscalls = false;
     // Disassembly text per instruction. On by default (cached per pc); set
     // off for the smallest/fastest record (pc + changed registers only).
     bool asm_text = true;
